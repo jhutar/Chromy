@@ -1,15 +1,28 @@
 from __future__ import annotations
 
+import io
 import unittest
+from collections.abc import Sequence
 
 from chromadb import QueryResult
+from rich.console import Console
 
-from chromy.output import format_query_result
+from chromy.output import BrowseFormat, format_browse_rows, format_query_result
 
 
 def _render(result: QueryResult) -> str:
     lines = format_query_result(result)
     return "\n".join(str(line) for line in lines)
+
+
+def _render_lines(lines: Sequence[object]) -> str:
+    """Render rich lines (including Table objects) to plain text."""
+
+    buffer = io.StringIO()
+    console = Console(file=buffer, width=300)
+    for line in lines:
+        console.print(line)
+    return buffer.getvalue()
 
 
 class FormatQueryResultTests(unittest.TestCase):
@@ -95,3 +108,60 @@ class FormatQueryResultTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FormatBrowseRowsTests(unittest.TestCase):
+    def _rows(self) -> list[tuple[str, str, dict[str, str]]]:
+        return [
+            (
+                "id-1",
+                "First  chunk text\nwith newlines everywhere in it",
+                {
+                    "file_name": "/docs/a.md",
+                    "from_time": "2026-12-02",
+                },
+            ),
+            (
+                "id-2",
+                "Second document text that is short",
+                {"file_name": "/docs/b.txt"},
+            ),
+        ]
+
+    def test_table_shows_counts_snippet_and_from_time(self) -> None:
+        lines = format_browse_rows(self._rows(), BrowseFormat.TABLE)
+        rendered = _render_lines(lines)
+
+        self.assertIn("id-1", rendered)
+        self.assertIn("/docs/a.md", rendered)
+        self.assertIn("2026-12-02", rendered)
+        self.assertIn("chars", rendered)
+        self.assertIn("words", rendered)
+        # Newlines are collapsed into the one-line snippet.
+        self.assertIn("First chunk text with newlines everywhere in it", rendered)
+
+    def test_ids_format_prints_one_id_per_row(self) -> None:
+        lines = format_browse_rows(self._rows(), BrowseFormat.IDS)
+
+        self.assertEqual([str(line) for line in lines], ["id-1", "id-2"])
+
+    def test_paths_format_prints_unique_file_names(self) -> None:
+        rows = self._rows() + [
+            ("id-3", "duplicate path", {"file_name": "/docs/a.md"}),
+        ]
+
+        lines = format_browse_rows(rows, BrowseFormat.PATHS)
+
+        self.assertEqual(
+            [str(line) for line in lines],
+            ["/docs/a.md", "/docs/b.txt"],
+        )
+
+    def test_snippet_is_truncated(self) -> None:
+        rows = [("id-1", "x" * 200, {"file_name": "a"})]
+
+        lines = format_browse_rows(rows, BrowseFormat.TABLE)
+        rendered = _render_lines(lines)
+
+        self.assertIn("…", rendered)
+        self.assertNotIn("x" * 100, rendered)

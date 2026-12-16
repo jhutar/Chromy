@@ -81,7 +81,7 @@ development and builds.
 │   ├── main.py                  # console entrypoint and .env loading
 │   ├── cli.py                   # Typer commands, aliases, and CLI error handling
 │   ├── chroma_functions.py      # Chroma client and collection/data operations
-│   ├── utilities.py             # ingestion, querying, and text-file detection
+│   ├── utilities.py             # ingestion, querying, browsing, and text-file detection
 │   ├── search.py               # BM25 and reciprocal rank fusion ranking
 │   ├── output.py                # Rich terminal formatting
 │   ├── errors.py                # shared application exceptions
@@ -308,6 +308,7 @@ count <collection> | c <collection>
 import <collection> <file> [<file> ...] [--metadata <key>=<value>[,...]] | i <collection> <file> [<file> ...] [--metadata <key>=<value>[,...]]
 batch-import <collection> <directory> [--metadata-file <file>] | bi <collection> <directory> [--metadata-file <file>]
 query <collection> <query_text> [--where <key>=<value>[,...]] [--n-results <n>] [--mode <keyword|semantic|hybrid>] [--post-grep <pattern>] | q <collection> <query_text> [--where <key>=<value>[,...]] [--n-results <n>] [--mode <keyword|semantic|hybrid>] [--post-grep <pattern>]
+browse <collection> [--where <key>=<value>[,...]] [--grep <text>] [--from-time <iso>] [--to-time <iso>] [--sort <key>[:asc|desc]] [--format <table|ids|paths>] [--limit <n>]
 delete <collection> --where <key>=<value>[,...] | del <collection> --where <key>=<value>[,...]
 ```
 
@@ -405,6 +406,8 @@ chromy query notes "How do I configure this project?" -n 50
 # filter by metadata (multiple pairs are ANDed)
 chromy query notes "what is the status?" --where ticket=PROJ-123
 chromy query notes "any open items?" --where ticket=PROJ-123,content_type=comment
+# glob wildcards in --where values
+chromy query notes "any open items?" --where file_name=docs/*.md
 # switch search mode (keyword / semantic / hybrid)
 chromy query notes "PROJ-123 false positive" --mode keyword
 chromy query notes "PROJ-123 false positive" --mode hybrid
@@ -414,6 +417,19 @@ chromy query notes "How do I configure this project?" --post-grep "KONFLUX-[0-9]
 chromy query notes "How do I configure this project?" --post-grep "[sS]omething"
 # alias
 chromy q notes "How do I configure this project?"
+```
+
+Browse the collection without embedding search:
+
+```bash
+# table with id, metadata, char/word counts, and a one-line snippet
+chromy browse notes
+# metadata filter with a glob, combined with a plain-text grep
+chromy browse notes --where channel=dev,file_name=*.md --grep KANARY-1234
+# newest first, then take the ids for a list-then-read workflow
+chromy browse notes --sort from_time:desc --limit 20 --format ids
+# documents from December 2026 in channel dev
+chromy browse notes --where channel=dev --from-time 2026-12-01 --to-time 2026-12-31
 ```
 
 List collections:
@@ -432,11 +448,12 @@ chromy delete-collection notes
 chromy dc notes
 ```
 
-Delete records by metadata (all pairs must match, AND):
+Delete records by metadata (all pairs must match, AND; globs work here too):
 
 ```bash
 chromy delete notes --where file_name=/absolute/path/to/docs/example.txt
 chromy delete notes --where ticket=PROJ-123,content_type=stale
+chromy delete notes --where file_name=docs/*.md
 # alias
 chromy del notes --where file_name=/absolute/path/to/docs/example.txt
 ```
@@ -497,6 +514,9 @@ chromy delete tasks --where task_id=PROJ-123,content_type=stale
 
 - Parsing rules match `--metadata` (trimming, last-wins, malformed entries
   rejected with exit code 1).
+- A value containing `*` or `?` is a glob pattern matched in memory
+  (e.g. `file_name=docs/*.md` matches `docs/example.md`); other values are
+  exact string matches passed to the database.
 - `query` without `--where` queries the whole database.
 - `delete` still requires `--where` and now accepts multiple pairs.
 
@@ -571,6 +591,45 @@ chromy query notes "How do I configure this?" --post-grep kanary
   survivors.
 - `--where` filtering, `--n-results`, and `--mode` all combine with
   `--post-grep`; an invalid pattern fails with exit code 1.
+
+### `browse`
+
+Enumerate documents in a collection without any embedding search — a simple
+searchable table over the collection metadata and raw text, like `ls` + `grep`
+for the database. Unlike `query`, no embedding model is loaded, so it works
+fully offline and is fast:
+
+```bash
+# table with id, file_name, from_time, char/word counts, and a snippet
+chromy browse notes
+# metadata filter with a glob, combined with a plain-text grep
+chromy browse notes --where channel=dev,file_name=*.md --grep KANARY-1234
+# newest first
+chromy browse notes --sort from_time:desc
+# documents from December 2026 in channel dev
+chromy browse notes --where channel=dev --from-time 2026-12-01 --to-time 2026-12-31
+# ids only, for a list-then-read workflow
+chromy browse notes --format ids --limit 20
+# unique file_name values only
+chromy browse notes --format paths
+```
+
+- `--where` uses the same parsing and glob support as `query --where` and
+  `delete --where` (multiple pairs are ANDed).
+- `--grep TEXT` keeps only documents whose full stored text contains the
+  given plain substring — the exact word you remember (`kanary`,
+  `@somebody`, `KANARY-1234`) becomes a usable filter without any model.
+- `--from-time`/`--to-time` filter on the `from_time` metadata field with
+  ISO 8601 values (e.g. `2026-12-01` or `2026-12-01T00:00:00`); records
+  without a parseable `from_time` are excluded when a bound is given.
+- `--sort KEY[:asc|desc]` sorts by any metadata key (ascending by default);
+  rows missing the key sort last.
+- `--format table` (default) shows id, `file_name`, `from_time` (when
+  present), char/word counts, and a one-line snippet; `--format ids` prints
+  record ids and `--format paths` unique `file_name` values, one per line.
+- `--limit N` truncates the output after sorting.
+- All filters combine; malformed `--where`, `--from-time`, `--to-time`, or
+  `--sort` values fail with exit code 1.
 
 ## Notes
 

@@ -994,3 +994,121 @@ def _invoke(arguments: Sequence[str]) -> Result:
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BrowseCommandTests(unittest.TestCase):
+    def test_browse_defaults(self) -> None:
+        with (
+            patch(
+                "chromy.handlers.browse.browse_collection",
+                return_value=[("id-1", "text", {"file_name": "a"})],
+            ) as browse,
+            patch(
+                "chromy.handlers.browse.format_browse_rows",
+                return_value=["row 1"],
+            ),
+        ):
+            result = _invoke(["browse", "notes"])
+
+        browse.assert_called_once_with(
+            "notes",
+            where_str=None,
+            grep=None,
+            from_time=None,
+            to_time=None,
+            sort=None,
+            limit=None,
+        )
+        self.assertEqual(result.exit_code, 0)
+
+    def test_browse_passes_all_options(self) -> None:
+        with (
+            patch(
+                "chromy.handlers.browse.browse_collection",
+                return_value=[("id-1", "text", {"file_name": "a"})],
+            ) as browse,
+            patch("chromy.handlers.browse.format_browse_rows", return_value=["row 1"]),
+        ):
+            result = _invoke(
+                [
+                    "browse",
+                    "notes",
+                    "--where",
+                    "channel=dev,file_name=*.md",
+                    "--grep",
+                    "KANARY-1234",
+                    "--from-time",
+                    "2026-12-01",
+                    "--to-time",
+                    "2026-12-31",
+                    "--sort",
+                    "from_time:desc",
+                    "--format",
+                    "ids",
+                    "--limit",
+                    "25",
+                ],
+            )
+
+        browse.assert_called_once_with(
+            "notes",
+            where_str="channel=dev,file_name=*.md",
+            grep="KANARY-1234",
+            from_time="2026-12-01",
+            to_time="2026-12-31",
+            sort="from_time:desc",
+            limit=25,
+        )
+        self.assertEqual(result.exit_code, 0)
+
+    def test_browse_without_documents(self) -> None:
+        with patch(
+            "chromy.handlers.browse.browse_collection",
+            return_value=[],
+        ):
+            result = _invoke(["browse", "notes"])
+
+        self.assertEqual(result.exit_code, 0)
+        self.assertIn("No documents found.", result.stdout)
+
+    def test_browse_rejects_invalid_where(self) -> None:
+        result = _invoke(["browse", "notes", "--where", "ticket"])
+
+        self.assertEqual(result.exit_code, 1)
+        self.assertIn(
+            "Error: Invalid --where value. Expected comma-separated "
+            "<key>=<value> pairs.",
+            result.stdout,
+        )
+
+    def test_browse_rejects_invalid_time(self) -> None:
+        result = _invoke(["browse", "notes", "--from-time", "not-a-date"])
+
+        self.assertEqual(result.exit_code, 1)
+        self.assertIn("Invalid --from-time value", result.stdout)
+
+    def test_browse_rejects_invalid_sort_direction(self) -> None:
+        result = _invoke(["browse", "notes", "--sort", "from_time:down"])
+
+        self.assertEqual(result.exit_code, 1)
+        self.assertIn("Invalid --sort direction", result.stdout)
+
+    def test_browse_rejects_invalid_format(self) -> None:
+        result = _invoke(["browse", "notes", "--format", "bogus"])
+
+        self.assertNotEqual(result.exit_code, 0)
+
+    def test_browse_rejects_zero_limit(self) -> None:
+        result = _invoke(["browse", "notes", "--limit", "0"])
+
+        self.assertNotEqual(result.exit_code, 0)
+
+    def test_browse_missing_collection_keeps_user_facing_error(self) -> None:
+        with patch(
+            "chromy.handlers.browse.browse_collection",
+            side_effect=NotFoundError("notes"),
+        ):
+            result = _invoke(["browse", "notes"])
+
+        self.assertEqual(result.exit_code, 1)
+        self.assertIn("Collection 'notes' does not exist.", result.stdout)

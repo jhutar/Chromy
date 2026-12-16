@@ -10,6 +10,7 @@ from chromy.chroma_functions import CHROMA_FOLDER_ENV_VAR, set_chroma_folder
 from chromy.embedding.registry import MODEL_SPEC_EXAMPLES
 from chromy.errors import ChromaPathError, EmbeddingFunctionError
 from chromy.handlers.batch_import_data import handle_batch_import
+from chromy.handlers.browse import handle_browse
 from chromy.handlers.count_collection import handle_count_collection
 from chromy.handlers.create_collection import handle_create_collection
 from chromy.handlers.delete_collection import (
@@ -19,6 +20,7 @@ from chromy.handlers.delete_collection import (
 from chromy.handlers.import_data import handle_import
 from chromy.handlers.list_collections import handle_list_collections
 from chromy.handlers.query import handle_query
+from chromy.output import BrowseFormat
 from chromy.search import QueryMode
 
 app = typer.Typer(
@@ -285,7 +287,9 @@ def query(
             "--where",
             help=(
                 "Comma-separated key=value metadata filter, e.g. "
-                "'ticket=PROJ-123,content_type=comment'. Matches are ANDed."
+                "'ticket=PROJ-123,content_type=comment'. Matches are ANDed. "
+                "Values may contain '*' or '?' globs, e.g. "
+                "'file_name=docs/*.md'."
             ),
             metavar="KEY=VALUE[,KEY=VALUE...]",
         ),
@@ -340,6 +344,117 @@ def query(
 
 
 # ------------------------------------------------------------------------------
+# BROWSE DOCUMENTS
+# ------------------------------------------------------------------------------
+@app.command(
+    "browse",
+    help=(
+        "List documents in a collection without embedding search (works "
+        "offline, no model load). Supports metadata filters, a plain-text "
+        "grep over the stored document text, a time range, sorting, and "
+        "table/ids/paths output."
+    ),
+)
+def browse(
+    collection: Annotated[
+        str,
+        typer.Argument(help="Name of the collection to browse."),
+    ],
+    where: Annotated[
+        str | None,
+        typer.Option(
+            "--where",
+            help=(
+                "Comma-separated key=value metadata filter, e.g. "
+                "'ticket=PROJ-123'. Matches are ANDed. Values may contain "
+                "'*' or '?' globs, e.g. 'file_name=docs/*.md'."
+            ),
+            metavar="KEY=VALUE[,KEY=VALUE...]",
+        ),
+    ] = None,
+    grep: Annotated[
+        str | None,
+        typer.Option(
+            "--grep",
+            help=(
+                "Plain substring filter on the full stored document text, "
+                "e.g. 'KANARY-1234'. No embedding model is involved."
+            ),
+            metavar="TEXT",
+        ),
+    ] = None,
+    from_time: Annotated[
+        str | None,
+        typer.Option(
+            "--from-time",
+            help=(
+                "ISO 8601 lower bound on the 'from_time' metadata field, "
+                "e.g. '2026-12-01' or '2026-12-01T00:00:00'."
+            ),
+            metavar="ISO",
+        ),
+    ] = None,
+    to_time: Annotated[
+        str | None,
+        typer.Option(
+            "--to-time",
+            help="ISO 8601 upper bound on the 'from_time' metadata field.",
+            metavar="ISO",
+        ),
+    ] = None,
+    sort: Annotated[
+        str | None,
+        typer.Option(
+            "--sort",
+            help=(
+                "Metadata key to sort by, with optional direction, e.g. "
+                "'from_time:desc'. Defaults to ascending; rows missing the "
+                "key sort last."
+            ),
+            metavar="KEY[:asc|desc]",
+        ),
+    ] = None,
+    output_format: Annotated[
+        BrowseFormat,
+        typer.Option(
+            "--format",
+            help=(
+                "Output format: 'table' (default) shows id, metadata, counts, "
+                "and a snippet; 'ids' prints record ids; 'paths' prints "
+                "unique file_name values."
+            ),
+        ),
+    ] = BrowseFormat.TABLE,
+    limit: Annotated[
+        int | None,
+        typer.Option(
+            "--limit",
+            min=1,
+            help="Maximum number of documents to show.",
+            metavar="N",
+        ),
+    ] = None,
+) -> None:
+    try:
+        _run(
+            lambda: handle_browse(
+                collection,
+                where_str=where,
+                grep=grep,
+                from_time=from_time,
+                to_time=to_time,
+                sort=sort,
+                output_format=output_format,
+                limit=limit,
+            )
+        )
+    except NotFoundError:
+        _fail(f"Collection '{collection}' does not exist.")
+    except ValueError as exc:
+        _fail(str(exc))
+
+
+# ------------------------------------------------------------------------------
 # DELETE DATA
 # ------------------------------------------------------------------------------
 @app.command("del", help="Alias for delete.")
@@ -356,7 +471,10 @@ def delete_records(
         str,
         typer.Option(
             "--where",
-            help="Metadata filter in the format <condition>=<value>.",
+            help=(
+                "Metadata filter in the format <condition>=<value>. Values "
+                "may contain '*' or '?' globs, e.g. 'file_name=docs/*.md'."
+            ),
             metavar="CONDITION=VALUE",
         ),
     ],

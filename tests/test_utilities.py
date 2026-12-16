@@ -3,7 +3,13 @@ from __future__ import annotations
 import unittest
 from unittest.mock import MagicMock, call, patch
 
-from chromy.utilities import ingest_file, parse_key_value_pairs, run_query
+from chromy.utilities import (
+    browse_collection,
+    ingest_file,
+    parse_browse_sort,
+    parse_key_value_pairs,
+    run_query,
+)
 
 
 class KeyValueParserTests(unittest.TestCase):
@@ -368,3 +374,278 @@ class RunQueryModeTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ParseBrowseSortTests(unittest.TestCase):
+    def test_key_only_defaults_to_ascending(self) -> None:
+        self.assertEqual(parse_browse_sort("from_time"), ("from_time", False))
+
+    def test_explicit_asc_and_desc(self) -> None:
+        self.assertEqual(parse_browse_sort("from_time:asc"), ("from_time", False))
+        self.assertEqual(parse_browse_sort("from_time:desc"), ("from_time", True))
+
+    def test_key_and_direction_are_trimmed(self) -> None:
+        self.assertEqual(parse_browse_sort(" from_time : DESC "), ("from_time", True))
+
+    def test_rejects_empty_key(self) -> None:
+        with self.assertRaisesRegex(ValueError, "Invalid --sort value"):
+            parse_browse_sort(":desc")
+
+    def test_rejects_unknown_direction(self) -> None:
+        with self.assertRaisesRegex(ValueError, "Invalid --sort direction"):
+            parse_browse_sort("from_time:down")
+
+
+class BrowseCollectionTests(unittest.TestCase):
+    def _corpus(self) -> tuple[list[str], list[str], list[dict[str, str]]]:
+        return (
+            ["1", "2", "3"],
+            [
+                "Mentions KANARY-1234 in passing.",
+                "About gardening only.",
+                "KANARY-1234 again, second occurrence.",
+            ],
+            [
+                {
+                    "file_name": "/docs/a.md",
+                    "channel": "dev",
+                    "from_time": "2026-12-02",
+                },
+                {
+                    "file_name": "/docs/b.txt",
+                    "channel": "random",
+                    "from_time": "2026-11-01",
+                },
+                {
+                    "file_name": "/docs/c.md",
+                    "channel": "dev",
+                    "from_time": "2026-12-11",
+                },
+            ],
+        )
+
+    def test_browse_returns_everything_without_filters(self) -> None:
+        ids, documents, metadatas = self._corpus()
+
+        with patch(
+            "chromy.utilities.fetch_documents",
+            return_value=(ids, documents, metadatas),
+        ) as fetch:
+            rows = browse_collection("notes")
+
+        fetch.assert_called_once_with("notes", None)
+        self.assertEqual([row[0] for row in rows], ["1", "2", "3"])
+
+    def test_browse_passes_exact_where_to_fetch_and_filters_globs(self) -> None:
+        ids, documents, metadatas = self._corpus()
+
+        with patch(
+            "chromy.utilities.fetch_documents",
+            return_value=(ids, documents, metadatas),
+        ) as fetch:
+            rows = browse_collection("notes", where_str="channel=dev,file_name=*.md")
+
+        # Exact pair goes to the database, the glob is applied in memory.
+        fetch.assert_called_once_with("notes", {"channel": "dev"})
+        self.assertEqual([row[0] for row in rows], ["1", "3"])
+
+    def test_browse_grep_substring_filter(self) -> None:
+        ids, documents, metadatas = self._corpus()
+
+        with patch(
+            "chromy.utilities.fetch_documents",
+            return_value=(ids, documents, metadatas),
+        ):
+            rows = browse_collection("notes", grep="KANARY-1234")
+
+        self.assertEqual([row[0] for row in rows], ["1", "3"])
+
+    def test_browse_grep_is_case_sensitive(self) -> None:
+        ids, documents, metadatas = self._corpus()
+
+        with patch(
+            "chromy.utilities.fetch_documents",
+            return_value=(ids, documents, metadatas),
+        ):
+            rows = browse_collection("notes", grep="kanary")
+
+        self.assertEqual(rows, [])
+
+    def test_browse_time_range_filters_on_from_time(self) -> None:
+        ids, documents, metadatas = self._corpus()
+
+        with patch(
+            "chromy.utilities.fetch_documents",
+            return_value=(ids, documents, metadatas),
+        ):
+            rows = browse_collection("notes", from_time="2026-12-01")
+
+        self.assertEqual([row[0] for row in rows], ["1", "3"])
+
+    def test_browse_time_range_with_upper_bound(self) -> None:
+        ids, documents, metadatas = self._corpus()
+
+        with patch(
+            "chromy.utilities.fetch_documents",
+            return_value=(ids, documents, metadatas),
+        ):
+            rows = browse_collection("notes", to_time="2026-12-01")
+
+        self.assertEqual([row[0] for row in rows], ["2"])
+
+    def test_browse_time_range_skips_rows_without_from_time(self) -> None:
+        metadatas = [{"file_name": "a.txt"}, {"file_name": "b.txt", "from_time": "bad"}]
+        documents = ["x", "y"]
+
+        with patch(
+            "chromy.utilities.fetch_documents",
+            return_value=(["1", "2"], documents, metadatas),
+        ):
+            rows = browse_collection("notes", from_time="2026-01-01")
+
+        self.assertEqual(rows, [])
+
+    def test_browse_invalid_time_raises_value_error(self) -> None:
+        with self.assertRaisesRegex(ValueError, "Invalid --from-time value"):
+            browse_collection("notes", from_time="not-a-date")
+
+        with self.assertRaisesRegex(ValueError, "Invalid --to-time value"):
+            browse_collection("notes", to_time="not-a-date")
+
+    def test_browse_sort_descending_with_missing_key_last(self) -> None:
+        ids, documents, metadatas = self._corpus()
+        metadatas[1].pop("from_time")
+
+        with patch(
+            "chromy.utilities.fetch_documents",
+            return_value=(ids, documents, metadatas),
+        ):
+            rows = browse_collection("notes", sort="from_time:desc")
+
+        self.assertEqual([row[0] for row in rows], ["3", "1", "2"])
+
+    def test_browse_sort_ascending(self) -> None:
+        ids, documents, metadatas = self._corpus()
+
+        with patch(
+            "chromy.utilities.fetch_documents",
+            return_value=(ids, documents, metadatas),
+        ):
+            rows = browse_collection("notes", sort="from_time")
+
+        self.assertEqual([row[0] for row in rows], ["2", "1", "3"])
+
+    def test_browse_limit_truncates_after_sorting(self) -> None:
+        ids, documents, metadatas = self._corpus()
+
+        with patch(
+            "chromy.utilities.fetch_documents",
+            return_value=(ids, documents, metadatas),
+        ):
+            rows = browse_collection("notes", sort="from_time:desc", limit=2)
+
+        self.assertEqual([row[0] for row in rows], ["3", "1"])
+
+    def test_browse_combines_where_grep_and_time_filters(self) -> None:
+        ids, documents, metadatas = self._corpus()
+
+        with patch(
+            "chromy.utilities.fetch_documents",
+            return_value=(ids, documents, metadatas),
+        ):
+            rows = browse_collection(
+                "notes",
+                where_str="channel=dev,file_name=*.md",
+                grep="KANARY-1234",
+                from_time="2026-12-05",
+            )
+
+        self.assertEqual([row[0] for row in rows], ["3"])
+
+    def test_browse_invalid_where_raises_value_error(self) -> None:
+        with self.assertRaisesRegex(ValueError, "Invalid --where value"):
+            browse_collection("notes", where_str="ticket")
+
+
+class RunQueryGlobTests(unittest.TestCase):
+    def _corpus(self) -> tuple[list[str], list[str], list[dict[str, str]]]:
+        return (
+            ["1", "2"],
+            [
+                "the detector flagged a genuine incident",
+                "totally unrelated text about gardening",
+            ],
+            [{"file_name": "a.md"}, {"file_name": "b.txt"}],
+        )
+
+    def test_keyword_mode_filters_globs_before_ranking(self) -> None:
+        ids, documents, metadatas = self._corpus()
+
+        with (
+            patch(
+                "chromy.utilities.fetch_documents",
+                return_value=(ids, documents, metadatas),
+            ) as fetch,
+            patch("chromy.utilities.query_data") as query_data,
+        ):
+            result = run_query(
+                "notes",
+                "detector incident",
+                {"file_name": "*.md"},
+                mode="keyword",
+            )
+
+        fetch.assert_called_once_with("notes", None)
+        query_data.assert_not_called()
+        self.assertEqual(result["ids"], [["1"]])
+
+    def test_semantic_mode_filters_globs_and_queries_larger_pool(self) -> None:
+        semantic = {
+            "ids": [["1", "2"]],
+            "documents": [
+                [
+                    "the detector flagged a genuine incident",
+                    "totally unrelated text about gardening",
+                ]
+            ],
+            "metadatas": [[{"file_name": "a.md"}, {"file_name": "b.txt"}]],
+            "distances": [[0.1, 0.9]],
+        }
+
+        with patch("chromy.utilities.query_data", return_value=semantic) as query_data:
+            result = run_query(
+                "notes",
+                "incident",
+                {"file_name": "*.md"},
+                n_results=5,
+            )
+
+        # Pool must be larger than the requested top-k.
+        query_data.assert_called_once_with("notes", ["incident"], None, 100)
+        self.assertEqual(result["ids"], [["1"]])
+        self.assertEqual(result["metadatas"], [[{"file_name": "a.md"}]])
+
+    def test_hybrid_mode_filters_globs_from_fused_results(self) -> None:
+        ids, documents, metadatas = self._corpus()
+        semantic = {
+            "ids": [["2", "1"]],
+            "documents": [[documents[1], documents[0]]],
+            "metadatas": [[metadatas[1], metadatas[0]]],
+            "distances": [[0.9, 0.8]],
+        }
+
+        with (
+            patch(
+                "chromy.utilities.fetch_documents",
+                return_value=(ids, documents, metadatas),
+            ),
+            patch("chromy.utilities.query_data", return_value=semantic),
+        ):
+            result = run_query(
+                "notes",
+                "detector incident",
+                {"file_name": "*.md"},
+                mode="hybrid",
+            )
+
+        self.assertEqual((result["ids"] or [[]])[0], ["1"])

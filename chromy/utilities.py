@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping, Sequence
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -12,7 +13,9 @@ from chromy.chroma_functions import (
     delete_data,
     fetch_documents,
     has_data_for_file,
+    metadata_matches_globs,
     query_data,
+    split_where_filters,
 )
 from chromy.chunking import chunk_file
 from chromy.embedding import Embedder, embed
@@ -25,10 +28,14 @@ from chromy.search import (
 
 DEFAULT_N_RESULTS = 10
 
-# Candidate pool sizes for --post-grep: the search first retrieves this many
-# results (at least), then drops non-matching ones and keeps the top n-results.
+# Candidate pool sizes for --post-grep and glob --where patterns: the search
+# first retrieves this many results (at least), then drops non-matching ones
+# and keeps the top n-results.
 POST_GREP_POOL_MINIMUM = 100
 POST_GREP_POOL_MULTIPLIER = 5
+
+# Metadata key filtered and sorted by --from-time/--to-time/--sort in browse.
+BROWSE_TIME_KEY = "from_time"
 
 
 def parse_key_value_pairs(s: str, option_name: str) -> dict[str, str]:
@@ -127,7 +134,9 @@ def run_query(
     Args:
         collection_name (str): The target collection.
         query_text (str): The query text.
-        where (dict[str, str] | None): Optional metadata filter.
+        where (dict[str, str] | None): Optional metadata filter; exact pairs
+            go to Chroma, values containing ``*`` or ``?`` are glob patterns
+            matched in memory.
         n_results (int | None): Number of results to return (top-k); when
             ``None``, the database default is used for semantic mode and
             ``DEFAULT_N_RESULTS`` for the other modes.
@@ -148,22 +157,36 @@ def run_query(
     if mode not in (query_mode.value for query_mode in QueryMode):
         raise ValueError(f"Unknown query mode: {mode}")
 
+    exact, globs = split_where_filters(where) if where is not None else ({}, {})
+    exact_where: dict[str, str] | None = exact or None
+
     pattern = _compile_post_grep(post_grep) if post_grep is not None else None
     top_k = n_results if n_results is not None else DEFAULT_N_RESULTS
-    pool_k = _post_grep_pool_size(top_k) if pattern is not None else None
+    needs_pool = pattern is not None or bool(globs)
+    pool_k = _post_grep_pool_size(top_k) if needs_pool else None
 
     if mode == QueryMode.SEMANTIC.value:
         result = query_data(
             collection_name,
             [query_text],
-            where,
+            exact_where,
             pool_k if pool_k is not None else n_results,
         )
-        if pattern is not None:
-            return _filter_query_result(result, pattern, top_k)
+        if needs_pool:
+            return _filter_query_result(result, pattern, globs, top_k)
         return result
 
-    ids, documents, metadatas = fetch_documents(collection_name, where)
+    ids, documents, metadatas = fetch_documents(collection_name, exact_where)
+
+    if globs:
+        kept = [
+            index
+            for index, metadata in enumerate(metadatas)
+            if isinstance(metadata, Mapping) and metadata_matches_globs(metadata, globs)
+        ]
+        ids = [ids[index] for index in kept]
+        documents = [documents[index] for index in kept]
+        metadatas = [metadatas[index] for index in kept]
 
     query_tokens = tokenize(query_text)
     scores = bm25_scores(query_tokens, documents)
@@ -191,17 +214,23 @@ def run_query(
     semantic = query_data(
         collection_name,
         [query_text],
-        where,
+        exact_where,
         pool_k if pool_k is not None else top_k,
     )
     semantic_ids = semantic.get("ids", [[]])[0] if semantic.get("ids") else []
     fused = reciprocal_rank_fusion([semantic_ids, [ids[i] for i in keyword_ranking]])
-    if pattern is not None:
+    if needs_pool:
         index_by_id = {record_id: index for index, record_id in enumerate(ids)}
         fused = [
             (record_id, score)
             for record_id, score in fused
-            if pattern.search(documents[index_by_id[record_id]])
+            if record_id in index_by_id
+            and _result_row_kept(
+                documents[index_by_id[record_id]],
+                metadatas[index_by_id[record_id]],
+                pattern,
+                globs,
+            )
         ]
 
     return _build_result(fused[:top_k], ids, documents, metadatas)
@@ -222,17 +251,34 @@ def _post_grep_pool_size(top_k: int) -> int:
     return max(POST_GREP_POOL_MINIMUM, POST_GREP_POOL_MULTIPLIER * top_k)
 
 
+def _result_row_kept(
+    document: str,
+    metadata: Mapping[str, Any],
+    pattern: re.Pattern[str] | None,
+    globs: Mapping[str, str],
+) -> bool:
+    """Return whether a result row passes the post-grep and glob filters."""
+
+    if pattern is not None and not pattern.search(document):
+        return False
+    if not globs:
+        return True
+    return metadata_matches_globs(metadata, globs)
+
+
 def _filter_query_result(
     result: QueryResult,
-    pattern: re.Pattern[str],
+    pattern: re.Pattern[str] | None,
+    globs: Mapping[str, str],
     top_k: int,
 ) -> QueryResult:
     """
-    Keep only result rows whose full document text matches ``pattern``.
+    Keep only result rows matching the post-grep pattern and glob filters.
 
     Args:
         result (QueryResult): A single-query Chroma result.
-        pattern (re.Pattern[str]): The compiled post-grep regex.
+        pattern (re.Pattern[str] | None): The compiled post-grep regex.
+        globs (Mapping[str, str]): Glob metadata patterns that must all match.
         top_k (int): Maximum number of rows to keep.
 
     Returns:
@@ -245,7 +291,14 @@ def _filter_query_result(
     distances = (result.get("distances") or [[]])[0]
 
     kept = [
-        index for index, document in enumerate(documents) if pattern.search(document)
+        index
+        for index, document in enumerate(documents)
+        if _result_row_kept(
+            document,
+            metadatas[index] if index < len(metadatas) else {},
+            pattern,
+            globs,
+        )
     ][:top_k]
 
     return {
@@ -346,3 +399,143 @@ def is_probably_text_file(path: str | Path, sample_size: int = 8192) -> bool:
             pass
 
     return False
+
+
+def browse_collection(
+    collection_name: str,
+    where_str: str | None = None,
+    grep: str | None = None,
+    from_time: str | None = None,
+    to_time: str | None = None,
+    sort: str | None = None,
+    limit: int | None = None,
+) -> list[tuple[str, str, Mapping[str, Any]]]:
+    """
+    Enumerate collection documents without any embedding search.
+
+    Records are fetched with the exact ``--where`` pairs pushed to Chroma,
+    then the glob ``--where`` patterns, the ``--grep`` substring filter, the
+    ``--from-time``/``--to-time`` range on the ``from_time`` metadata key,
+    ``--sort`` ordering, and ``--limit`` are applied in memory. No embedding
+    model is loaded, so browsing works fully offline.
+
+    Args:
+        collection_name (str): The collection to browse.
+        where_str (str | None): Comma-separated ``key=value`` filter; values
+            may contain ``*`` or ``?`` globs.
+        grep (str | None): Plain substring that must appear in the document.
+        from_time (str | None): ISO 8601 lower bound on ``from_time``.
+        to_time (str | None): ISO 8601 upper bound on ``from_time``.
+        sort (str | None): ``KEY[:asc|desc]`` metadata sort specification.
+        limit (int | None): Maximum number of rows to return.
+
+    Raises:
+        ValueError: If ``--where``, ``--from-time``, ``--to-time``, or
+            ``--sort`` is malformed.
+
+    Returns:
+        list: ``(id, document, metadata)`` tuples in final order.
+    """
+
+    where = (
+        parse_key_value_pairs(where_str, "--where") if where_str is not None else None
+    )
+    exact, globs = split_where_filters(where) if where is not None else ({}, {})
+
+    start = _parse_browse_time(from_time, "--from-time") if from_time else None
+    end = _parse_browse_time(to_time, "--to-time") if to_time else None
+
+    sort_key, sort_desc = parse_browse_sort(sort) if sort is not None else (None, False)
+
+    ids, documents, metadatas = fetch_documents(collection_name, exact or None)
+    rows: list[tuple[str, str, Mapping[str, Any]]] = list(
+        zip(ids, documents, metadatas, strict=False)
+    )
+
+    if globs:
+        rows = [row for row in rows if metadata_matches_globs(row[2], globs)]
+    if grep is not None:
+        rows = [row for row in rows if grep in row[1]]
+    if start is not None or end is not None:
+        rows = [row for row in rows if _browse_row_in_time_range(row[2], start, end)]
+    if sort_key is not None:
+        rows = _sort_browse_rows(rows, sort_key, sort_desc)
+    if limit is not None:
+        rows = rows[:limit]
+
+    return rows
+
+
+def _parse_browse_time(value: str, option_name: str) -> datetime:
+    """Parse an ISO 8601 ``--from-time``/``--to-time`` value, dropping any timezone."""
+
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError as exc:
+        raise ValueError(
+            f"Invalid {option_name} value: {value!r}. Expected an ISO 8601 timestamp."
+        ) from exc
+
+    return parsed.replace(tzinfo=None)
+
+
+def _browse_row_in_time_range(
+    metadata: Mapping[str, Any],
+    start: datetime | None,
+    end: datetime | None,
+) -> bool:
+    """Return whether the row's ``from_time`` metadata falls in the range."""
+
+    raw = metadata.get(BROWSE_TIME_KEY) if isinstance(metadata, Mapping) else None
+    if raw is None:
+        return False
+
+    try:
+        when = datetime.fromisoformat(str(raw)).replace(tzinfo=None)
+    except ValueError:
+        return False
+
+    if start is not None and when < start:
+        return False
+    return not (end is not None and when > end)
+
+
+def parse_browse_sort(sort: str) -> tuple[str, bool]:
+    """
+    Parse a ``--sort KEY[:asc|desc]`` specification.
+
+    Args:
+        sort (str): The sort specification; the direction defaults to ``asc``.
+
+    Raises:
+        ValueError: If the key is empty or the direction is unknown.
+
+    Returns:
+        tuple: ``(key, descending)``.
+    """
+
+    key, _, direction = sort.partition(":")
+    key = key.strip()
+    direction = direction.strip().lower() or "asc"
+
+    if not key:
+        raise ValueError("Invalid --sort value. Expected <key>[:asc|desc].")
+    if direction not in ("asc", "desc"):
+        raise ValueError(
+            f"Invalid --sort direction: {direction!r}. Expected asc or desc."
+        )
+
+    return key, direction == "desc"
+
+
+def _sort_browse_rows(
+    rows: Sequence[tuple[str, str, Mapping[str, Any]]],
+    key: str,
+    descending: bool,
+) -> list[tuple[str, str, Mapping[str, Any]]]:
+    """Sort rows by a metadata key; rows missing the key go last."""
+
+    present = [row for row in rows if key in row[2]]
+    missing = [row for row in rows if key not in row[2]]
+    present.sort(key=lambda row: str(row[2][key]), reverse=descending)
+    return present + missing

@@ -17,7 +17,9 @@ from chromy.chroma_functions import (
     get_client,
     get_collection_embedding_context,
     list_collections,
+    metadata_matches_globs,
     query_data,
+    split_where_filters,
 )
 from chromy.embedding import EmbeddingRecord
 from chromy.errors import ChromaPathError, EmbeddingFunctionError
@@ -473,3 +475,110 @@ class ChromaModelTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SplitWhereFiltersTests(unittest.TestCase):
+    def test_exact_and_glob_pairs_are_split(self) -> None:
+        exact, globs = split_where_filters(
+            {"ticket": "PROJ-123", "file_name": "docs/*.md", "author": "j*ne"},
+        )
+
+        self.assertEqual(exact, {"ticket": "PROJ-123"})
+        self.assertEqual(globs, {"file_name": "docs/*.md", "author": "j*ne"})
+
+    def test_question_mark_is_a_glob(self) -> None:
+        exact, globs = split_where_filters({"key": "a?c"})
+
+        self.assertEqual(exact, {})
+        self.assertEqual(globs, {"key": "a?c"})
+
+    def test_all_exact_returns_empty_globs(self) -> None:
+        exact, globs = split_where_filters({"a": "1", "b": "2"})
+
+        self.assertEqual(exact, {"a": "1", "b": "2"})
+        self.assertEqual(globs, {})
+
+
+class MetadataMatchesGlobsTests(unittest.TestCase):
+    def test_matching_globs(self) -> None:
+        self.assertTrue(
+            metadata_matches_globs(
+                {"file_name": "/docs/example.md"},
+                {"file_name": "*.md"},
+            )
+        )
+
+    def test_non_matching_glob(self) -> None:
+        self.assertFalse(
+            metadata_matches_globs({"file_name": "a.txt"}, {"file_name": "*.md"})
+        )
+
+    def test_missing_key_never_matches(self) -> None:
+        self.assertFalse(metadata_matches_globs({"other": "x"}, {"key": "*"}))
+
+    def test_all_patterns_must_match(self) -> None:
+        self.assertFalse(
+            metadata_matches_globs(
+                {"a": "someone", "b": "nope"},
+                {"a": "some*", "b": "other*"},
+            )
+        )
+
+    def test_non_string_values_are_stringified(self) -> None:
+        self.assertTrue(metadata_matches_globs({"count": 42}, {"count": "4*"}))
+
+
+class DeleteDataGlobTests(unittest.TestCase):
+    def test_delete_glob_filter_fetches_and_deletes_by_ids(self) -> None:
+        collection = MagicMock()
+        collection.get.return_value = {
+            "ids": ["1", "2", "3"],
+            "metadatas": [
+                {"file_name": "docs/a.md"},
+                {"file_name": "docs/b.txt"},
+                {"file_name": "docs/c.md"},
+            ],
+        }
+
+        with patch(
+            "chromy.chroma_functions._get_client_and_collection",
+            return_value=(None, collection),
+        ):
+            deleted = delete_data("notes", {"file_name": "*.md"})
+
+        collection.get.assert_called_once_with(include=["metadatas"])
+        collection.delete.assert_called_once_with(ids=["1", "3"])
+        self.assertEqual(deleted, 2)
+
+    def test_delete_glob_combined_with_exact_pair(self) -> None:
+        collection = MagicMock()
+        collection.get.return_value = {
+            "ids": ["1"],
+            "metadatas": [{"ticket": "PROJ-123", "file_name": "a.md"}],
+        }
+
+        with patch(
+            "chromy.chroma_functions._get_client_and_collection",
+            return_value=(None, collection),
+        ):
+            deleted = delete_data("notes", {"ticket": "PROJ-123", "file_name": "*.md"})
+
+        collection.get.assert_called_once_with(
+            include=["metadatas"],
+            where={"ticket": "PROJ-123"},
+        )
+        collection.delete.assert_called_once_with(ids=["1"])
+        self.assertEqual(deleted, 1)
+
+    def test_delete_glob_without_matches_is_noop(self) -> None:
+        collection = MagicMock()
+        collection.get.return_value = {"ids": [], "metadatas": []}
+
+        with patch(
+            "chromy.chroma_functions._get_client_and_collection",
+            return_value=(None, collection),
+        ):
+            deleted = delete_data("notes", {"file_name": "*.md"})
+
+        collection.delete.assert_not_called()
+        self.assertEqual(deleted, 0)

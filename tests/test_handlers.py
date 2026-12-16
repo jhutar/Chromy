@@ -11,6 +11,7 @@ from unittest.mock import MagicMock, patch
 
 from chromy.errors import EmbeddingFunctionError
 from chromy.handlers.batch_import_data import handle_batch_import
+from chromy.handlers.browse import handle_browse
 from chromy.handlers.count_collection import handle_count_collection
 from chromy.handlers.create_collection import handle_create_collection
 from chromy.handlers.delete_collection import (
@@ -20,6 +21,7 @@ from chromy.handlers.delete_collection import (
 from chromy.handlers.import_data import handle_import
 from chromy.handlers.list_collections import handle_list_collections
 from chromy.handlers.query import handle_query
+from chromy.output import BrowseFormat
 
 CommandT = TypeVar("CommandT")
 
@@ -795,3 +797,76 @@ def _capture_output(
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BrowseHandlerTests(unittest.TestCase):
+    def test_browse_prints_formatted_rows(self) -> None:
+        rows = [("id-1", "text", {"file_name": "/docs/a.md"})]
+
+        with (
+            patch(
+                "chromy.handlers.browse.browse_collection",
+                return_value=rows,
+            ) as browse_collection,
+            patch(
+                "chromy.handlers.browse.format_browse_rows",
+                return_value=["row 1"],
+            ) as format_browse_rows,
+        ):
+            exit_code, output = _capture_output(
+                handle_browse,
+                "notes",
+                "file_name=*.md",
+                "KANARY-1234",
+                "2026-12-01",
+                "2026-12-31",
+                "from_time:desc",
+                BrowseFormat.TABLE,
+                5,
+            )
+
+        browse_collection.assert_called_once_with(
+            "notes",
+            where_str="file_name=*.md",
+            grep="KANARY-1234",
+            from_time="2026-12-01",
+            to_time="2026-12-31",
+            sort="from_time:desc",
+            limit=5,
+        )
+        format_browse_rows.assert_called_once_with(rows, BrowseFormat.TABLE)
+        self.assertEqual(exit_code, 0)
+        self.assertIn("row 1", output)
+
+    def test_browse_passes_ids_format(self) -> None:
+        with (
+            patch(
+                "chromy.handlers.browse.browse_collection",
+                return_value=[("id-1", "text", {})],
+            ),
+            patch("chromy.handlers.browse.format_browse_rows", return_value=["id-1"]),
+        ):
+            exit_code, output = _capture_output(
+                handle_browse,
+                "notes",
+                None,
+                None,
+                None,
+                None,
+                None,
+                BrowseFormat.IDS,
+                None,
+            )
+
+        self.assertEqual(exit_code, 0)
+        self.assertIn("id-1", output)
+
+    def test_browse_without_matches_prints_message(self) -> None:
+        with patch(
+            "chromy.handlers.browse.browse_collection",
+            return_value=[],
+        ):
+            exit_code, output = _capture_output(handle_browse, "notes")
+
+        self.assertEqual(exit_code, 0)
+        self.assertIn("No documents found.", output)

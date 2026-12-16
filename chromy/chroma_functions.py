@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Mapping, Sequence
+from fnmatch import fnmatchcase
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Any, cast
@@ -27,7 +28,63 @@ CHROMA_FOLDER_ENV_VAR = "CHROMA_FOLDER"
 CHROMA_SUBDIRECTORY = "chroma"
 CHROMY_MAX_TOKENS_METADATA_KEY = "chromy_max_tokens"
 
+# Characters that mark a --where value as a glob pattern.
+GLOB_WILDCARDS = ("*", "?")
+
 _chroma_folder_override: str | None = None
+
+
+def split_where_filters(
+    flat: Mapping[str, str],
+) -> tuple[dict[str, str], dict[str, str]]:
+    """
+    Split parsed ``--where`` pairs into exact-match and glob-pattern pairs.
+
+    A value containing ``*`` or ``?`` is a glob pattern matched in memory
+    with :func:`fnmatch.fnmatchcase`; other pairs are passed to Chroma as
+    exact matches. Shared by ``query``, ``delete``, and ``browse``.
+
+    Args:
+        flat (Mapping[str, str]): The parsed key-value pairs to split.
+
+    Returns:
+        tuple: ``(exact, globs)`` dicts; both may be empty.
+    """
+
+    exact: dict[str, str] = {}
+    globs: dict[str, str] = {}
+
+    for key, value in flat.items():
+        if any(char in value for char in GLOB_WILDCARDS):
+            globs[key] = value
+        else:
+            exact[key] = value
+
+    return exact, globs
+
+
+def metadata_matches_globs(
+    metadata: Mapping[str, Any],
+    globs: Mapping[str, str],
+) -> bool:
+    """
+    Return whether ``metadata`` satisfies every glob ``--where`` pattern.
+
+    Args:
+        metadata (Mapping[str, Any]): The record metadata row.
+        globs (Mapping[str, str]): Glob patterns keyed by metadata key.
+
+    Returns:
+        bool: ``True`` when all patterns match; a missing key never matches.
+    """
+
+    for key, pattern in globs.items():
+        if key not in metadata:
+            return False
+        if not fnmatchcase(str(metadata[key]), pattern):
+            return False
+
+    return True
 
 
 def set_chroma_folder(value: str | None) -> None:
@@ -257,10 +314,45 @@ def build_where(flat: Mapping[str, str]) -> Where:
 
 
 def delete_data(collection_name: str, where: Mapping[str, str]) -> int:
-    _, collection = _get_client_and_collection(collection_name)
-    result = collection.delete(where=build_where(where))
+    """
+    Delete records matching a ``--where`` filter.
 
-    return int(result.get("deleted", 0))
+    Exact pairs are pushed to Chroma. Glob patterns (values containing
+    ``*`` or ``?``) are matched in memory against the fetched metadata and
+    the matching record ids are deleted by id.
+
+    Args:
+        collection_name (str): The collection to delete from.
+        where (Mapping[str, str]): The parsed key-value pairs to filter on.
+
+    Returns:
+        int: The number of records deleted.
+    """
+
+    exact, globs = split_where_filters(where)
+    _, collection = _get_client_and_collection(collection_name)
+
+    if not globs:
+        result = collection.delete(where=build_where(exact))
+        return int(result.get("deleted", 0))
+
+    get_kwargs: dict[str, Any] = {"include": ["metadatas"]}
+    if exact:
+        get_kwargs["where"] = build_where(exact)
+
+    fetched = collection.get(**get_kwargs)
+    fetched_ids = list(fetched.get("ids") or [])
+    fetched_metadatas = list(fetched.get("metadatas") or [])
+    matching_ids = [
+        record_id
+        for record_id, metadata in zip(fetched_ids, fetched_metadatas, strict=False)
+        if isinstance(metadata, Mapping) and metadata_matches_globs(metadata, globs)
+    ]
+    if not matching_ids:
+        return 0
+
+    collection.delete(ids=matching_ids)
+    return len(matching_ids)
 
 
 def has_data_for_file(collection_name: str, file_name: str) -> bool:
