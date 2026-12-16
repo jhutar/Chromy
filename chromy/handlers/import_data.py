@@ -50,7 +50,10 @@ def _import_one(
     *,
     embedding_function: Embedder,
     chunk_size: int,
+    drop_chunks_without_alphanumerics: bool = False,
 ) -> int:
+    """Import a single file into a collection; return records added."""
+
     absolute_path = _get_absolute_path(file)
 
     if not Path(absolute_path).is_file():
@@ -65,6 +68,7 @@ def _import_one(
         metadata,
         embedding_function=embedding_function,
         chunk_size=chunk_size,
+        drop_chunks_without_alphanumerics=drop_chunks_without_alphanumerics,
     )
 
 
@@ -83,7 +87,10 @@ def handle_import(
     collection: str,
     files: list[str],
     metadata_str: str | None = None,
+    drop_chunks_without_alphanumerics: bool = False,
 ) -> int:
+    """Import files into a collection; return 0 on success, 1 otherwise."""
+
     if metadata_str is not None and len(files) != 1:
         raise ValueError(
             "--metadata is only supported when importing exactly one file. "
@@ -143,6 +150,7 @@ def handle_import(
                     metadata,
                     embedding_function=embedding_function,
                     chunk_size=chunk_size,
+                    drop_chunks_without_alphanumerics=drop_chunks_without_alphanumerics,
                 )
                 successful_imports += 1
                 if not show_progress:

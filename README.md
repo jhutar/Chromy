@@ -305,7 +305,7 @@ list-collections | lc
 create-collection <collection> | cc <collection>
 delete-collection <collection> | dc <collection>
 count <collection> | c <collection>
-import <collection> <file> [<file> ...] [--metadata <key>=<value>[,...]] | i <collection> <file> [<file> ...] [--metadata <key>=<value>[,...]]
+import <collection> <file> [<file> ...] [--metadata <key>=<value>[,...]] [--drop-chunks-without-alphanumerics] | i <collection> <file> [<file> ...] [--metadata <key>=<value>[,...]] [--drop-chunks-without-alphanumerics]
 batch-import <collection> <directory> [--metadata-file <file>] | bi <collection> <directory> [--metadata-file <file>]
 query <collection> <query_text> [--where <key>=<value>[,...]] [--n-results <n>] [--mode <keyword|semantic|hybrid>] [--post-grep <pattern>] | q <collection> <query_text> [--where <key>=<value>[,...]] [--n-results <n>] [--mode <keyword|semantic|hybrid>] [--post-grep <pattern>]
 browse <collection> [--where <key>=<value>[,...]] [--grep <text>] [--from-time <iso>] [--to-time <iso>] [--sort <key>[:asc|desc]] [--format <table|ids|paths>] [--limit <n>]
@@ -354,6 +354,14 @@ chromy import notes /tmp/randomname \
 `--metadata` applies to a single import, so it requires exactly one file;
 importing several files with `--metadata` is an error (see `batch-import`
 for per-file metadata).
+
+Drop junk chunks that contain no alphanumeric character (typically
+punctuation-only fragments produced by overlong whitespace-free tokens
+such as giant auto-generated URLs):
+
+```bash
+chromy import notes ./docs/example.txt --drop-chunks-without-alphanumerics
+```
 
 Batch-import a directory of files with per-file metadata:
 

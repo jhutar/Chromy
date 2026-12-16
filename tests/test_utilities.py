@@ -96,10 +96,40 @@ class UtilityTests(unittest.TestCase):
 
         has_data.assert_called_once_with("notes", "/tmp/play.txt")
         delete_data.assert_not_called()
-        chunk_file.assert_called_once_with("/tmp/play.txt", chunk_size=_CHUNK_SIZE)
+        chunk_file.assert_called_once_with(
+            "/tmp/play.txt",
+            chunk_size=_CHUNK_SIZE,
+            drop_chunks_without_alphanumerics=False,
+        )
         embed.assert_called_once_with(chunks, embedding_function=_EMBEDDING_FUNCTION)
         add_data.assert_called_once_with("notes", embeddings, "/tmp/play.txt", {})
         self.assertEqual(records_added, 2)
+
+    def test_ingest_file_passes_drop_chunks_without_alphanumerics(self) -> None:
+        embeddings = [{"text": "chunk 1", "embedding": [0.1, 0.2]}]
+
+        with (
+            patch("chromy.utilities.has_data_for_file", return_value=False),
+            patch("chromy.utilities.delete_data"),
+            patch(
+                "chromy.utilities.chunk_file", return_value=["chunk 1"]
+            ) as chunk_file,
+            patch("chromy.utilities.embed", return_value=embeddings),
+            patch("chromy.utilities.add_data"),
+        ):
+            ingest_file(
+                "notes",
+                "/tmp/play.txt",
+                embedding_function=_EMBEDDING_FUNCTION,
+                chunk_size=_CHUNK_SIZE,
+                drop_chunks_without_alphanumerics=True,
+            )
+
+        chunk_file.assert_called_once_with(
+            "/tmp/play.txt",
+            chunk_size=_CHUNK_SIZE,
+            drop_chunks_without_alphanumerics=True,
+        )
 
     def test_ingest_file_replaces_existing_file_records_before_adding(self) -> None:
         chunks = ["chunk 1"]
@@ -131,7 +161,11 @@ class UtilityTests(unittest.TestCase):
             [
                 call.has_data("notes", "/tmp/play.txt"),
                 call.delete_data("notes", {"file_name": "/tmp/play.txt"}),
-                call.chunk_file("/tmp/play.txt", chunk_size=_CHUNK_SIZE),
+                call.chunk_file(
+                    "/tmp/play.txt",
+                    chunk_size=_CHUNK_SIZE,
+                    drop_chunks_without_alphanumerics=False,
+                ),
                 call.embed(chunks, embedding_function=_EMBEDDING_FUNCTION),
                 call.add_data("notes", embeddings, "/tmp/play.txt", {}),
             ],
@@ -170,7 +204,11 @@ class UtilityTests(unittest.TestCase):
             [
                 call.has_data("notes", "/files/PROJ-123.md"),
                 call.delete_data("notes", {"file_name": "/files/PROJ-123.md"}),
-                call.chunk_file("/tmp/play.txt", chunk_size=_CHUNK_SIZE),
+                call.chunk_file(
+                    "/tmp/play.txt",
+                    chunk_size=_CHUNK_SIZE,
+                    drop_chunks_without_alphanumerics=False,
+                ),
                 call.embed(chunks, embedding_function=_EMBEDDING_FUNCTION),
                 call.add_data(
                     "notes",

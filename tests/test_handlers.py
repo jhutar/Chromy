@@ -164,6 +164,7 @@ class HandlerTests(unittest.TestCase):
             None,
             embedding_function="EMBEDDER",
             chunk_size=204,
+            drop_chunks_without_alphanumerics=False,
         )
         self.assertEqual(exit_code, 0)
         self.assertEqual(
@@ -196,6 +197,7 @@ class HandlerTests(unittest.TestCase):
             {"ticket": "PROJ-123", "file_name": "/files/PROJ-123.md"},
             embedding_function="EMBEDDER",
             chunk_size=204,
+            drop_chunks_without_alphanumerics=False,
         )
         self.assertEqual(exit_code, 0)
         self.assertEqual(
@@ -215,6 +217,34 @@ class HandlerTests(unittest.TestCase):
                 ["romeo_and_juliet.txt", "README.md"],
                 "ticket=PROJ-123",
             )
+
+    def test_import_data_passes_drop_chunks_without_alphanumerics(self) -> None:
+        with (
+            patch(
+                "chromy.handlers.import_data.get_collection_embedding_context",
+                return_value=("EMBEDDER", 204),
+            ),
+            patch(
+                "chromy.handlers.import_data.ingest_file",
+                return_value=3,
+            ) as ingest_file,
+        ):
+            _capture_output(
+                handle_import,
+                "notes",
+                ["romeo_and_juliet.txt"],
+                None,
+                True,
+            )
+
+        ingest_file.assert_called_once_with(
+            "notes",
+            self._fixture_path("romeo_and_juliet.txt"),
+            None,
+            embedding_function="EMBEDDER",
+            chunk_size=204,
+            drop_chunks_without_alphanumerics=True,
+        )
 
     def test_import_data_parse_error_aborts_run(self) -> None:
         with self.assertRaisesRegex(ValueError, "Invalid --metadata value"):
@@ -248,6 +278,7 @@ class HandlerTests(unittest.TestCase):
             None,
             embedding_function="EMBEDDER",
             chunk_size=204,
+            drop_chunks_without_alphanumerics=False,
         )
         self.assertEqual(exit_code, 1)
         self.assertEqual(
@@ -304,6 +335,7 @@ class HandlerTests(unittest.TestCase):
             None,
             embedding_function="EMBEDDER",
             chunk_size=204,
+            drop_chunks_without_alphanumerics=False,
         )
         self.assertEqual(exit_code, 0)
         self.assertEqual(
@@ -591,6 +623,7 @@ class BatchImportHandlerTests(unittest.TestCase):
             {"ticket": "A"},
             embedding_function="EMBEDDER",
             chunk_size=204,
+            drop_chunks_without_alphanumerics=False,
         )
         ingest_file.assert_any_call(
             "notes",
@@ -598,6 +631,7 @@ class BatchImportHandlerTests(unittest.TestCase):
             {"ticket": "B"},
             embedding_function="EMBEDDER",
             chunk_size=204,
+            drop_chunks_without_alphanumerics=False,
         )
         self.assertEqual(ingest_file.call_count, 2)
         self.assertEqual(exit_code, 0)
@@ -628,6 +662,7 @@ class BatchImportHandlerTests(unittest.TestCase):
             None,
             embedding_function="EMBEDDER",
             chunk_size=204,
+            drop_chunks_without_alphanumerics=False,
         )
         self.assertEqual(exit_code, 0)
 
@@ -780,6 +815,7 @@ class BatchImportHandlerTests(unittest.TestCase):
             {"filter": "a=b"},
             embedding_function="EMBEDDER",
             chunk_size=204,
+            drop_chunks_without_alphanumerics=False,
         )
         self.assertEqual(exit_code, 0)
 

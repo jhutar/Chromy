@@ -87,6 +87,7 @@ def ingest_file(
     *,
     embedding_function: Embedder,
     chunk_size: int,
+    drop_chunks_without_alphanumerics: bool = False,
 ) -> int:
     """
     Chunk, embed, and add the file at ``file_path`` to ``collection_name``.
@@ -99,6 +100,8 @@ def ingest_file(
             per-file dedup check.
         embedding_function (EmbeddingFunction): The collection's embedder.
         chunk_size (int): The per-chunk token budget for the collection's model.
+        drop_chunks_without_alphanumerics (bool): When ``True``, drop chunks
+            that contain no alphanumeric character before embedding.
 
     Returns:
         int: The number of records added.
@@ -110,7 +113,11 @@ def ingest_file(
     if has_data_for_file(collection_name, effective_file_name):
         delete_data(collection_name, {"file_name": effective_file_name})
 
-    chunks = chunk_file(file_path, chunk_size=chunk_size)
+    chunks = chunk_file(
+        file_path,
+        chunk_size=chunk_size,
+        drop_chunks_without_alphanumerics=drop_chunks_without_alphanumerics,
+    )
     embeddings = embed(chunks, embedding_function=embedding_function)
     add_data(collection_name, embeddings, effective_file_name, metadata)
     return len(embeddings)

@@ -213,9 +213,24 @@ def import_data(
             metavar="KEY=VALUE[,KEY=VALUE...]",
         ),
     ] = None,
+    drop_chunks_without_alphanumerics: Annotated[
+        bool,
+        typer.Option(
+            "--drop-chunks-without-alphanumerics",
+            help=(
+                "Drop chunks that contain no alphanumeric character before "
+                "embedding, e.g. pure-punctuation fragments produced by "
+                "overlong whitespace-free tokens such as giant URLs."
+            ),
+        ),
+    ] = False,
 ) -> None:
     try:
-        _run(lambda: handle_import(collection, files, metadata))
+        _run(
+            lambda: handle_import(
+                collection, files, metadata, drop_chunks_without_alphanumerics
+            )
+        )
     except NotFoundError:
         _fail(f"Collection '{collection}' does not exist.")
     except ValueError as exc:

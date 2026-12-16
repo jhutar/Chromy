@@ -225,6 +225,7 @@ class CliTests(unittest.TestCase):
                 None,
                 embedding_function="EMBEDDER",
                 chunk_size=204,
+                drop_chunks_without_alphanumerics=False,
             )
             self.assertEqual(result.exit_code, 0)
             self.assertEqual(
@@ -289,6 +290,7 @@ class CliTests(unittest.TestCase):
             None,
             embedding_function="EMBEDDER",
             chunk_size=204,
+            drop_chunks_without_alphanumerics=False,
         )
         self.assertEqual(result.exit_code, 0)
         self.assertEqual(
@@ -324,6 +326,37 @@ class CliTests(unittest.TestCase):
             {"ticket": "PROJ-123", "file_name": "/files/PROJ-123.md"},
             embedding_function="EMBEDDER",
             chunk_size=204,
+            drop_chunks_without_alphanumerics=False,
+        )
+        self.assertEqual(result.exit_code, 0)
+
+    def test_import_data_drop_chunks_without_alphanumerics(self) -> None:
+        with (
+            patch(
+                "chromy.handlers.import_data.get_collection_embedding_context",
+                return_value=("EMBEDDER", 204),
+            ),
+            patch(
+                "chromy.handlers.import_data.ingest_file",
+                return_value=3,
+            ) as ingest_file,
+        ):
+            result = _invoke(
+                [
+                    "import",
+                    "notes",
+                    "romeo_and_juliet.txt",
+                    "--drop-chunks-without-alphanumerics",
+                ],
+            )
+
+        ingest_file.assert_called_once_with(
+            "notes",
+            self._fixture_path("romeo_and_juliet.txt"),
+            None,
+            embedding_function="EMBEDDER",
+            chunk_size=204,
+            drop_chunks_without_alphanumerics=True,
         )
         self.assertEqual(result.exit_code, 0)
 
@@ -354,6 +387,7 @@ class CliTests(unittest.TestCase):
             {"ticket": "PROJ-123"},
             embedding_function="EMBEDDER",
             chunk_size=204,
+            drop_chunks_without_alphanumerics=False,
         )
         self.assertEqual(result.exit_code, 0)
 
@@ -391,6 +425,7 @@ class CliTests(unittest.TestCase):
             None,
             embedding_function="EMBEDDER",
             chunk_size=204,
+            drop_chunks_without_alphanumerics=False,
         )
         ingest_file.assert_any_call(
             "notes",
@@ -398,6 +433,7 @@ class CliTests(unittest.TestCase):
             None,
             embedding_function="EMBEDDER",
             chunk_size=204,
+            drop_chunks_without_alphanumerics=False,
         )
         self.assertEqual(result.exit_code, 0)
         self.assertEqual(
@@ -428,6 +464,7 @@ class CliTests(unittest.TestCase):
             None,
             embedding_function="EMBEDDER",
             chunk_size=204,
+            drop_chunks_without_alphanumerics=False,
         )
         self.assertEqual(result.exit_code, 1)
         self.assertEqual(
@@ -492,6 +529,7 @@ class CliTests(unittest.TestCase):
             None,
             embedding_function="EMBEDDER",
             chunk_size=204,
+            drop_chunks_without_alphanumerics=False,
         )
         self.assertEqual(result.exit_code, 0)
         self.assertEqual(
@@ -552,6 +590,7 @@ class CliTests(unittest.TestCase):
             {"ticket": "A"},
             embedding_function="EMBEDDER",
             chunk_size=204,
+            drop_chunks_without_alphanumerics=False,
         )
         ingest_file.assert_any_call(
             "notes",
@@ -559,6 +598,7 @@ class CliTests(unittest.TestCase):
             {"ticket": "B"},
             embedding_function="EMBEDDER",
             chunk_size=204,
+            drop_chunks_without_alphanumerics=False,
         )
         self.assertEqual(ingest_file.call_count, 2)
         self.assertEqual(result.exit_code, 0)
@@ -586,6 +626,7 @@ class CliTests(unittest.TestCase):
             None,
             embedding_function="EMBEDDER",
             chunk_size=204,
+            drop_chunks_without_alphanumerics=False,
         )
         self.assertEqual(result.exit_code, 0)
 
