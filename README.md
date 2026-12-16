@@ -309,6 +309,7 @@ import <collection> <file> [<file> ...] [--metadata <key>=<value>[,...]] | i <co
 batch-import <collection> <directory> [--metadata-file <file>] | bi <collection> <directory> [--metadata-file <file>]
 query <collection> <query_text> [--where <key>=<value>[,...]] [--n-results <n>] [--mode <keyword|semantic|hybrid>] [--post-grep <pattern>] | q <collection> <query_text> [--where <key>=<value>[,...]] [--n-results <n>] [--mode <keyword|semantic|hybrid>] [--post-grep <pattern>]
 browse <collection> [--where <key>=<value>[,...]] [--grep <text>] [--from-time <iso>] [--to-time <iso>] [--sort <key>[:asc|desc]] [--format <table|ids|paths>] [--limit <n>]
+show <collection> [<selector>] [--where <key>=<value>[,...]] [--with-metadata] [--offset <n>] [--limit <l>]
 delete <collection> --where <key>=<value>[,...] | del <collection> --where <key>=<value>[,...]
 ```
 
@@ -446,6 +447,15 @@ Delete a collection:
 chromy delete-collection notes
 # alias
 chromy dc notes
+```
+
+Show a full stored document (record id, file_name/URL, or a --where filter matching exactly one record):
+
+```bash
+chromy show notes 3f2b1a4e-...-9c8d
+chromy show notes https://chat.example.com/thread/123
+chromy show notes --where ticket=PROJ-123 --with-metadata
+chromy show notes 3f2b1a4e-...-9c8d --offset 40 --limit 20
 ```
 
 Delete records by metadata (all pairs must match, AND; globs work here too):
@@ -630,6 +640,34 @@ chromy browse notes --format paths
 - `--limit N` truncates the output after sorting.
 - All filters combine; malformed `--where`, `--from-time`, `--to-time`, or
   `--sort` values fail with exit code 1.
+
+### `show`
+
+Print one stored document in full — `cat` for database documents. Combined
+with `browse --format ids` it enables the two-step search workflow: list
+candidate records, then read them completely. No embedding model is loaded,
+so it works offline and is fast:
+
+```bash
+# by record id
+chromy show notes 3f2b1a4e-...-9c8d
+# by exact file_name metadata, e.g. the source URL of a chat thread
+chromy show notes https://chat.example.com/thread/123
+# by a --where filter that must match exactly one record
+chromy show notes --where ticket=PROJ-123
+```
+
+- The selector matches a record id first, then the exact `file_name`
+  metadata value. A pasted source URL works when the ingest flow stored it
+  as `file_name`.
+- `--where KEY=VALUE[,...]` uses the same parsing and glob support as
+  `query --where` and `browse --where`; when it matches multiple records,
+  the command fails with exit code 1 and lists the matching ids so you can
+  pick one. It also fails with exit code 1 when nothing matches.
+- `--with-metadata` prints the record metadata after the document text.
+- `--offset N` skips the first N lines and `--limit L` prints at most L
+  lines, for very large documents (e.g. `--offset 40 --limit 20` to read
+  messages 41–60 of a 60-message thread).
 
 ## Notes
 

@@ -20,6 +20,7 @@ from chromy.handlers.delete_collection import (
 from chromy.handlers.import_data import handle_import
 from chromy.handlers.list_collections import handle_list_collections
 from chromy.handlers.query import handle_query
+from chromy.handlers.show import handle_show
 from chromy.output import BrowseFormat
 from chromy.search import QueryMode
 
@@ -445,6 +446,86 @@ def browse(
                 to_time=to_time,
                 sort=sort,
                 output_format=output_format,
+                limit=limit,
+            )
+        )
+    except NotFoundError:
+        _fail(f"Collection '{collection}' does not exist.")
+    except ValueError as exc:
+        _fail(str(exc))
+
+
+# ------------------------------------------------------------------------------
+# SHOW DOCUMENT
+# ------------------------------------------------------------------------------
+@app.command(
+    "show",
+    help=(
+        "Print a full stored document by record id, by exact file_name/URL "
+        "metadata, or by a --where filter that matches exactly one record "
+        "(no model load). Options: --with-metadata, --offset N, --limit L."
+    ),
+)
+def show(
+    collection: Annotated[
+        str,
+        typer.Argument(help="Name of the collection to read."),
+    ],
+    selector: Annotated[
+        str | None,
+        typer.Argument(
+            help=(
+                "Record id, or the exact file_name/source URL stored in the "
+                "record metadata."
+            ),
+        ),
+    ] = None,
+    where: Annotated[
+        str | None,
+        typer.Option(
+            "--where",
+            help=(
+                "Comma-separated key=value metadata filter, e.g. "
+                "'ticket=PROJ-123'. Values may contain '*' or '?' globs. "
+                "Must match exactly one record."
+            ),
+            metavar="KEY=VALUE[,KEY=VALUE...]",
+        ),
+    ] = None,
+    with_metadata: Annotated[
+        bool,
+        typer.Option(
+            "--with-metadata",
+            help="Print the record metadata after the document text.",
+        ),
+    ] = False,
+    offset: Annotated[
+        int,
+        typer.Option(
+            "--offset",
+            min=0,
+            help="Skip the first N lines of the document.",
+            metavar="N",
+        ),
+    ] = 0,
+    limit: Annotated[
+        int | None,
+        typer.Option(
+            "--limit",
+            min=1,
+            help="Print at most N lines of the document.",
+            metavar="L",
+        ),
+    ] = None,
+) -> None:
+    try:
+        _run(
+            lambda: handle_show(
+                collection,
+                selector=selector,
+                where_str=where,
+                with_metadata=with_metadata,
+                offset=offset,
                 limit=limit,
             )
         )

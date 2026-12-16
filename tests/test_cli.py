@@ -1112,3 +1112,120 @@ class BrowseCommandTests(unittest.TestCase):
 
         self.assertEqual(result.exit_code, 1)
         self.assertIn("Collection 'notes' does not exist.", result.stdout)
+
+
+class ShowCommandTests(unittest.TestCase):
+    def test_show_passes_selector(self) -> None:
+        with patch(
+            "chromy.handlers.show.show_document",
+            return_value=("id-1", "text", {"file_name": "a.txt"}),
+        ) as show_document:
+            result = _invoke(["show", "notes", "id-1"])
+
+        show_document.assert_called_once_with(
+            "notes",
+            selector="id-1",
+            where_str=None,
+        )
+        self.assertEqual(result.exit_code, 0)
+        self.assertIn("text", result.stdout)
+
+    def test_show_passes_all_options(self) -> None:
+        with patch(
+            "chromy.handlers.show.show_document",
+            return_value=("id-1", "line 1\nline 2\nline 3", {"file_name": "a.txt"}),
+        ) as show_document:
+            result = _invoke(
+                [
+                    "show",
+                    "notes",
+                    "id-1",
+                    "--with-metadata",
+                    "--offset",
+                    "1",
+                    "--limit",
+                    "1",
+                ],
+            )
+
+        show_document.assert_called_once_with(
+            "notes",
+            selector="id-1",
+            where_str=None,
+        )
+        self.assertEqual(result.exit_code, 0)
+        self.assertIn("line 2", result.stdout)
+        self.assertNotIn("line 1", result.stdout)
+        self.assertNotIn("line 3", result.stdout)
+        self.assertIn("file_name", result.stdout)
+
+    def test_show_passes_where_filter(self) -> None:
+        with patch(
+            "chromy.handlers.show.show_document",
+            return_value=("id-1", "text", {"file_name": "a.txt"}),
+        ) as show_document:
+            result = _invoke(["show", "notes", "--where", "ticket=PROJ-123"])
+
+        show_document.assert_called_once_with(
+            "notes",
+            selector=None,
+            where_str="ticket=PROJ-123",
+        )
+        self.assertEqual(result.exit_code, 0)
+
+    def test_show_without_selector_fails(self) -> None:
+        result = _invoke(["show", "notes"])
+
+        self.assertEqual(result.exit_code, 1)
+        self.assertIn(
+            "Provide a record id, a file_name/URL, or a --where filter.",
+            result.stdout,
+        )
+
+    def test_show_with_selector_and_where_fails(self) -> None:
+        result = _invoke(["show", "notes", "id-1", "--where", "ticket=PROJ-123"])
+
+        self.assertEqual(result.exit_code, 1)
+        self.assertIn("Pass either a selector or --where, not both.", result.stdout)
+
+    def test_show_rejects_invalid_where(self) -> None:
+        result = _invoke(["show", "notes", "--where", "ticket"])
+
+        self.assertEqual(result.exit_code, 1)
+        self.assertIn(
+            "Error: Invalid --where value. Expected comma-separated "
+            "<key>=<value> pairs.",
+            result.stdout,
+        )
+
+    def test_show_not_found_keeps_user_facing_error(self) -> None:
+        with patch(
+            "chromy.handlers.show.show_document",
+            side_effect=ValueError(
+                "No document found for 'id-9' in collection 'notes'."
+            ),
+        ):
+            result = _invoke(["show", "notes", "id-9"])
+
+        self.assertEqual(result.exit_code, 1)
+        self.assertIn("No document found for 'id-9'", result.stdout)
+
+    def test_show_rejects_negative_offset(self) -> None:
+        result = _invoke(["show", "notes", "id-1", "--offset", "-1"])
+
+        self.assertNotEqual(result.exit_code, 0)
+
+    def test_show_rejects_zero_limit(self) -> None:
+        result = _invoke(["show", "notes", "id-1", "--limit", "0"])
+
+        self.assertNotEqual(result.exit_code, 0)
+
+    def test_show_missing_collection_keeps_user_facing_error(self) -> None:
+        with patch(
+            "chromy.handlers.show.show_document",
+            side_effect=NotFoundError("notes"),
+        ):
+            result = _invoke(["show", "notes", "id-1"])
+
+        self.assertEqual(result.exit_code, 1)
+        self.assertIn("Collection 'notes' does not exist.", result.stdout)

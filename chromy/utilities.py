@@ -466,6 +466,94 @@ def browse_collection(
     return rows
 
 
+# Maximum number of record ids listed in ambiguous 'show' selector errors.
+SHOW_MAX_LISTED_IDS = 10
+
+
+def show_document(
+    collection_name: str,
+    selector: str | None = None,
+    where_str: str | None = None,
+) -> tuple[str, str, Mapping[str, Any]]:
+    """
+    Resolve a single stored record by id, file_name/URL, or unique --where.
+
+    A ``selector`` first matches a record id exactly, then the ``file_name``
+    metadata field exactly (many ingest flows store the source URL there).
+    Alternatively, ``--where`` parses like in ``browse`` (exact pairs are
+    pushed to Chroma, glob values are matched in memory) and must match
+    exactly one record. No embedding model is loaded.
+
+    Args:
+        collection_name (str): The collection to read.
+        selector (str | None): Record id or exact ``file_name``/URL value.
+        where_str (str | None): Comma-separated ``key=value`` filter.
+
+    Raises:
+        ValueError: If both or neither selector and ``--where`` are given,
+            the ``--where`` value is malformed, or nothing or more than one
+            record matches (the error lists the matching ids on ambiguity).
+
+    Returns:
+        tuple: ``(id, document, metadata)`` of the resolved record.
+    """
+
+    if selector is not None and where_str is not None:
+        raise ValueError("Pass either a selector or --where, not both.")
+    if selector is None and where_str is None:
+        raise ValueError("Provide a record id, a file_name/URL, or a --where filter.")
+
+    if selector is not None:
+        rows = _zip_records(fetch_documents(collection_name, ids=[selector]))
+        if not rows:
+            rows = _zip_records(
+                fetch_documents(collection_name, {"file_name": selector})
+            )
+        if not rows:
+            raise ValueError(
+                f"No document found for {selector!r} in collection '{collection_name}'."
+            )
+    elif where_str is not None:
+        where = parse_key_value_pairs(where_str, "--where")
+        exact, globs = split_where_filters(where)
+        rows = _zip_records(fetch_documents(collection_name, exact or None))
+        if globs:
+            rows = [row for row in rows if metadata_matches_globs(row[2], globs)]
+        if not rows:
+            raise ValueError(
+                f"No document matches --where {where_str!r} in collection "
+                f"'{collection_name}'."
+            )
+
+    if len(rows) > 1:
+        raise ValueError(_ambiguous_show_selector_message(rows))
+
+    return rows[0]
+
+
+def _ambiguous_show_selector_message(
+    rows: list[tuple[str, str, Mapping[str, Any]]],
+) -> str:
+    """Build the error for a selector matching several records, listing ids."""
+
+    listed_ids = ", ".join(row[0] for row in rows[:SHOW_MAX_LISTED_IDS])
+    message = (
+        f"The selector matches {len(rows)} records; use one of these ids: {listed_ids}."
+    )
+    hidden = len(rows) - SHOW_MAX_LISTED_IDS
+    if hidden > 0:
+        message += f" ({hidden} more omitted; 'browse --format ids' lists them all)"
+    return message
+
+
+def _zip_records(
+    fetched: tuple[list[str], list[str], list[Mapping[str, Any]]],
+) -> list[tuple[str, str, Mapping[str, Any]]]:
+    """Zip a ``fetch_documents`` result into (id, document, metadata) rows."""
+
+    return list(zip(fetched[0], fetched[1], fetched[2], strict=False))
+
+
 def _parse_browse_time(value: str, option_name: str) -> datetime:
     """Parse an ISO 8601 ``--from-time``/``--to-time`` value, dropping any timezone."""
 

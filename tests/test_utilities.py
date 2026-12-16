@@ -9,6 +9,7 @@ from chromy.utilities import (
     parse_browse_sort,
     parse_key_value_pairs,
     run_query,
+    show_document,
 )
 
 
@@ -649,3 +650,183 @@ class RunQueryGlobTests(unittest.TestCase):
             )
 
         self.assertEqual((result["ids"] or [[]])[0], ["1"])
+
+
+class ShowDocumentTests(unittest.TestCase):
+    @staticmethod
+    def _fetched(
+        ids: list[str],
+        documents: list[str],
+        metadatas: list[dict[str, str]],
+    ) -> tuple[list[str], list[str], list[dict[str, str]]]:
+        return (ids, documents, metadatas)
+
+    def test_resolves_by_id_first(self) -> None:
+        fetched_by_id = self._fetched(["id-1"], ["by id"], [{"file_name": "a.txt"}])
+
+        with patch(
+            "chromy.utilities.fetch_documents",
+            side_effect=[fetched_by_id],
+        ) as fetch:
+            record_id, document, metadata = show_document("notes", selector="id-1")
+
+        fetch.assert_called_once_with("notes", ids=["id-1"])
+        self.assertEqual(record_id, "id-1")
+        self.assertEqual(document, "by id")
+        self.assertEqual(metadata, {"file_name": "a.txt"})
+
+    def test_resolves_by_file_name_when_id_missing(self) -> None:
+        empty = self._fetched([], [], [])
+        by_file = self._fetched(
+            ["id-2"], ["by url"], [{"file_name": "https://example.com/t/1"}]
+        )
+
+        with patch(
+            "chromy.utilities.fetch_documents",
+            side_effect=[empty, by_file],
+        ) as fetch:
+            record_id, document, metadata = show_document(
+                "notes", selector="https://example.com/t/1"
+            )
+
+        self.assertEqual(fetch.call_count, 2)
+        self.assertEqual(
+            fetch.call_args_list[0], call("notes", ids=["https://example.com/t/1"])
+        )
+        self.assertEqual(
+            fetch.call_args_list[1],
+            call("notes", {"file_name": "https://example.com/t/1"}),
+        )
+        self.assertEqual((record_id, document), ("id-2", "by url"))
+
+    def test_selector_not_found_raises(self) -> None:
+        empty = self._fetched([], [], [])
+
+        with (
+            patch(
+                "chromy.utilities.fetch_documents",
+                return_value=empty,
+            ),
+            self.assertRaises(ValueError) as ctx,
+        ):
+            show_document("notes", selector="nope")
+
+        self.assertIn("No document found for 'nope'", str(ctx.exception))
+
+    def test_ambiguous_selector_lists_matching_ids(self) -> None:
+        fetched = self._fetched(
+            ["id-1", "id-2"],
+            ["a", "b"],
+            [{"file_name": "a.txt"}, {"file_name": "a.txt"}],
+        )
+
+        with (
+            patch(
+                "chromy.utilities.fetch_documents",
+                side_effect=[
+                    self._fetched([], [], []),
+                    fetched,
+                ],
+            ),
+            self.assertRaises(ValueError) as ctx,
+        ):
+            show_document("notes", selector="a.txt")
+
+        self.assertIn("matches 2 records", str(ctx.exception))
+        self.assertIn("id-1, id-2", str(ctx.exception))
+
+    def test_where_resolves_unique_record(self) -> None:
+        with patch(
+            "chromy.utilities.fetch_documents",
+            return_value=self._fetched(["id-1"], ["a"], [{"ticket": "PROJ-123"}]),
+        ) as fetch:
+            record_id, document, _ = show_document("notes", where_str="ticket=PROJ-123")
+
+        fetch.assert_called_once_with("notes", {"ticket": "PROJ-123"})
+        self.assertEqual((record_id, document), ("id-1", "a"))
+
+    def test_where_supports_globs(self) -> None:
+        fetched = self._fetched(
+            ["id-1", "id-2"],
+            ["a", "b"],
+            [{"file_name": "docs/a.md"}, {"file_name": "docs/b.md"}],
+        )
+
+        with patch(
+            "chromy.utilities.fetch_documents",
+            return_value=fetched,
+        ) as fetch:
+            record_id, _, _ = show_document("notes", where_str="file_name=docs/b.*")
+
+        fetch.assert_called_once_with("notes", None)
+        self.assertEqual(record_id, "id-2")
+
+    def test_where_without_matches_raises(self) -> None:
+        with (
+            patch(
+                "chromy.utilities.fetch_documents",
+                return_value=self._fetched([], [], []),
+            ),
+            self.assertRaises(ValueError) as ctx,
+        ):
+            show_document("notes", where_str="ticket=PROJ-123")
+
+        self.assertIn(
+            "No document matches --where 'ticket=PROJ-123'", str(ctx.exception)
+        )
+
+    def test_where_with_multiple_matches_raises_and_lists_ids(self) -> None:
+        fetched = self._fetched(
+            ["id-1", "id-2"],
+            ["a", "b"],
+            [{"ticket": "PROJ-123"}, {"ticket": "PROJ-123"}],
+        )
+
+        with (
+            patch(
+                "chromy.utilities.fetch_documents",
+                return_value=fetched,
+            ),
+            self.assertRaises(ValueError) as ctx,
+        ):
+            show_document("notes", where_str="ticket=PROJ-123")
+
+        self.assertIn("matches 2 records", str(ctx.exception))
+        self.assertIn("id-1, id-2", str(ctx.exception))
+
+    def test_where_invalid_raises(self) -> None:
+        with self.assertRaises(ValueError):
+            show_document("notes", where_str="ticket")
+
+    def test_selector_and_where_both_given_raises(self) -> None:
+        with self.assertRaises(ValueError):
+            show_document("notes", selector="id-1", where_str="ticket=PROJ-123")
+
+    def test_neither_selector_nor_where_raises(self) -> None:
+        with self.assertRaises(ValueError):
+            show_document("notes")
+
+    def test_ambiguous_selector_error_caps_listed_ids(self) -> None:
+        count = 15
+        fetched = self._fetched(
+            [f"id-{index}" for index in range(count)],
+            ["a"] * count,
+            [{"file_name": "a.txt"}] * count,
+        )
+
+        with (
+            patch(
+                "chromy.utilities.fetch_documents",
+                side_effect=[
+                    self._fetched([], [], []),
+                    fetched,
+                ],
+            ),
+            self.assertRaises(ValueError) as ctx,
+        ):
+            show_document("notes", selector="a.txt")
+
+        self.assertIn("matches 15 records", str(ctx.exception))
+        self.assertIn("id-9", str(ctx.exception))
+        self.assertNotIn("id-10", str(ctx.exception))
+        self.assertIn("5 more omitted", str(ctx.exception))

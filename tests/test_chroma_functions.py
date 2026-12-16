@@ -149,6 +149,44 @@ class FetchDocumentsTests(unittest.TestCase):
             where={"ticket": "PROJ-123"},
         )
 
+    def test_fetch_documents_with_ids(self) -> None:
+        collection = MagicMock()
+        collection.get.return_value = {
+            "ids": ["1"],
+            "documents": ["a"],
+            "metadatas": [{"file_name": "a.txt"}],
+        }
+
+        with patch(
+            "chromy.chroma_functions._get_client_and_collection",
+            return_value=(None, collection),
+        ):
+            ids, documents, metadatas = fetch_documents("notes", ids=["1"])
+
+        collection.get.assert_called_once_with(
+            include=["documents", "metadatas"],
+            ids=["1"],
+        )
+        self.assertEqual(ids, ["1"])
+        self.assertEqual(documents, ["a"])
+        self.assertEqual(metadatas, [{"file_name": "a.txt"}])
+
+    def test_fetch_documents_with_where_and_ids(self) -> None:
+        collection = MagicMock()
+        collection.get.return_value = {"ids": [], "documents": [], "metadatas": []}
+
+        with patch(
+            "chromy.chroma_functions._get_client_and_collection",
+            return_value=(None, collection),
+        ):
+            fetch_documents("notes", {"ticket": "PROJ-123"}, ids=["1"])
+
+        collection.get.assert_called_once_with(
+            include=["documents", "metadatas"],
+            where={"ticket": "PROJ-123"},
+            ids=["1"],
+        )
+
 
 class DeleteDataTests(unittest.TestCase):
     def test_delete_single_pair_uses_flat_where(self) -> None:

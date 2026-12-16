@@ -21,6 +21,7 @@ from chromy.handlers.delete_collection import (
 from chromy.handlers.import_data import handle_import
 from chromy.handlers.list_collections import handle_list_collections
 from chromy.handlers.query import handle_query
+from chromy.handlers.show import handle_show
 from chromy.output import BrowseFormat
 
 CommandT = TypeVar("CommandT")
@@ -870,3 +871,91 @@ class BrowseHandlerTests(unittest.TestCase):
 
         self.assertEqual(exit_code, 0)
         self.assertIn("No documents found.", output)
+
+
+class ShowHandlerTests(unittest.TestCase):
+    def test_show_prints_full_document(self) -> None:
+        with patch(
+            "chromy.handlers.show.show_document",
+            return_value=("id-1", "full text", {"file_name": "a.txt"}),
+        ) as show_document:
+            exit_code, output = _capture_output(
+                handle_show,
+                "notes",
+                "id-1",
+                None,
+                False,
+                0,
+                None,
+            )
+
+        show_document.assert_called_once_with("notes", selector="id-1", where_str=None)
+        self.assertEqual(exit_code, 0)
+        self.assertIn("full text", output)
+        self.assertNotIn("file_name", output)
+
+    def test_show_prints_metadata_when_requested(self) -> None:
+        with patch(
+            "chromy.handlers.show.show_document",
+            return_value=("id-1", "text", {"file_name": "a.txt", "ticket": "T-1"}),
+        ):
+            exit_code, output = _capture_output(
+                handle_show,
+                "notes",
+                "id-1",
+                None,
+                True,
+                0,
+                None,
+            )
+
+        self.assertEqual(exit_code, 0)
+        self.assertIn("file_name: a.txt", output)
+        self.assertIn("ticket: T-1", output)
+        self.assertIn("id: id-1", output)
+
+    def test_show_applies_offset_and_limit_by_lines(self) -> None:
+        with patch(
+            "chromy.handlers.show.show_document",
+            return_value=("id-1", "one\ntwo\nthree\nfour", {"file_name": "a.txt"}),
+        ):
+            exit_code, output = _capture_output(
+                handle_show,
+                "notes",
+                "id-1",
+                None,
+                False,
+                1,
+                2,
+            )
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(output, "two\nthree\n")
+
+    def test_show_beyond_offset_prints_nothing(self) -> None:
+        with patch(
+            "chromy.handlers.show.show_document",
+            return_value=("id-1", "one\ntwo", {"file_name": "a.txt"}),
+        ):
+            exit_code, output = _capture_output(
+                handle_show,
+                "notes",
+                "id-1",
+                None,
+                False,
+                10,
+                None,
+            )
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(output, "")
+
+    def test_show_propagates_resolution_error(self) -> None:
+        with (
+            patch(
+                "chromy.handlers.show.show_document",
+                side_effect=ValueError("No document found for 'id-9' in 'notes'."),
+            ),
+            self.assertRaises(ValueError),
+        ):
+            handle_show("notes", "id-9")
