@@ -306,7 +306,7 @@ delete-collection <collection> | dc <collection>
 count <collection> | c <collection>
 import <collection> <file> [<file> ...] [--metadata <key>=<value>[,...]] | i <collection> <file> [<file> ...] [--metadata <key>=<value>[,...]]
 batch-import <collection> <directory> [--metadata-file <file>] | bi <collection> <directory> [--metadata-file <file>]
-query <collection> <query_text> [--where <key>=<value>[,...]] | q <collection> <query_text> [--where <key>=<value>[,...]]
+query <collection> <query_text> [--where <key>=<value>[,...]] [--n-results <n>] | q <collection> <query_text> [--where <key>=<value>[,...]] [--n-results <n>]
 delete <collection> --where <key>=<value>[,...] | del <collection> --where <key>=<value>[,...]
 ```
 
@@ -397,6 +397,10 @@ Search the collection:
 
 ```bash
 chromy query notes "How do I configure this project?"
+# return more results (top-k) when the default is too small
+chromy query notes "How do I configure this project?" --n-results 50
+# short alias for --n-results
+chromy query notes "How do I configure this project?" -n 50
 # filter by metadata (multiple pairs are ANDed)
 chromy query notes "what is the status?" --where ticket=PROJ-123
 chromy query notes "any open items?" --where ticket=PROJ-123,content_type=comment
@@ -487,6 +491,23 @@ chromy delete tasks --where task_id=PROJ-123,content_type=stale
   rejected with exit code 1).
 - `query` without `--where` queries the whole database.
 - `delete` still requires `--where` and now accepts multiple pairs.
+
+### `query --n-results`
+
+Control how many best-matching documents `query` returns (top-k). The default
+keeps today's behavior; larger values trade a bit of precision for recall and
+cost little on a local, single-user database:
+
+```bash
+chromy query notes "How do I configure this project?" --n-results 50
+# alias
+chromy q notes "How do I configure this project?" -n 50
+# combines with --where
+chromy query tasks "what is the status?" --where task_id=PROJ-123 --n-results 50
+```
+
+- Every result shows its number, distance, and metadata, so longer result
+  lists stay readable.
 
 ## Notes
 

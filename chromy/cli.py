@@ -289,9 +289,22 @@ def query(
             metavar="KEY=VALUE[,KEY=VALUE...]",
         ),
     ] = None,
+    n_results: Annotated[
+        int | None,
+        typer.Option(
+            "--n-results",
+            "-n",
+            min=1,
+            help=(
+                "Number of results to return (top-k). Defaults to the "
+                "database default when omitted."
+            ),
+            metavar="N",
+        ),
+    ] = None,
 ) -> None:
     try:
-        _run(lambda: handle_query(collection, query_text, where))
+        _run(lambda: handle_query(collection, query_text, where, n_results))
     except NotFoundError:
         _fail(f"Collection '{collection}' does not exist.")
     except ValueError as exc:

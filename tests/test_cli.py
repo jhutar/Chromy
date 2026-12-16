@@ -247,7 +247,7 @@ class CliTests(unittest.TestCase):
             ):
                 result = _invoke(["q", "notes", "Where is Romeo?"])
 
-            mocked.assert_called_once_with("notes", "Where is Romeo?", None)
+            mocked.assert_called_once_with("notes", "Where is Romeo?", None, None)
             self.assertEqual(result.exit_code, 0)
             self.assertEqual(result.stdout, "1\n")
 
@@ -651,10 +651,77 @@ class CliTests(unittest.TestCase):
         ):
             result = _invoke(["query", "notes", "Where is Romeo?"])
 
-        run.assert_called_once_with("notes", "Where is Romeo?", None)
+        run.assert_called_once_with("notes", "Where is Romeo?", None, None)
         format_result.assert_called_once_with(query_result)
         self.assertEqual(result.exit_code, 0)
         self.assertEqual(result.stdout, "Query results:\n1\n")
+
+    def test_query_n_results_option(self) -> None:
+        query_result = {"ids": [["1"]], "documents": [["hello"]]}
+
+        with (
+            patch("chromy.handlers.query.run_query", return_value=query_result) as run,
+            patch(
+                "chromy.handlers.query.format_query_result",
+                return_value=["Query results:", "1"],
+            ),
+        ):
+            result = _invoke(
+                ["query", "notes", "Where is Romeo?", "--n-results", "25"],
+            )
+
+        run.assert_called_once_with("notes", "Where is Romeo?", None, 25)
+        self.assertEqual(result.exit_code, 0)
+
+    def test_query_n_results_option_short_alias(self) -> None:
+        query_result = {"ids": [["1"]], "documents": [["hello"]]}
+
+        with (
+            patch("chromy.handlers.query.run_query", return_value=query_result) as run,
+            patch(
+                "chromy.handlers.query.format_query_result",
+                return_value=["Query results:", "1"],
+            ),
+        ):
+            result = _invoke(["q", "notes", "Where is Romeo?", "-n", "25"])
+
+        run.assert_called_once_with("notes", "Where is Romeo?", None, 25)
+        self.assertEqual(result.exit_code, 0)
+
+    def test_query_n_results_with_where_option(self) -> None:
+        query_result = {"ids": [["1"]], "documents": [["hello"]]}
+
+        with (
+            patch("chromy.handlers.query.run_query", return_value=query_result) as run,
+            patch(
+                "chromy.handlers.query.format_query_result",
+                return_value=["Query results:", "1"],
+            ),
+        ):
+            result = _invoke(
+                [
+                    "query",
+                    "notes",
+                    "Where is Romeo?",
+                    "--where",
+                    "ticket=PROJ-123",
+                    "--n-results",
+                    "25",
+                ],
+            )
+
+        run.assert_called_once_with(
+            "notes",
+            "Where is Romeo?",
+            {"ticket": "PROJ-123"},
+            25,
+        )
+        self.assertEqual(result.exit_code, 0)
+
+    def test_query_n_results_rejects_zero(self) -> None:
+        result = _invoke(["query", "notes", "hello", "--n-results", "0"])
+
+        self.assertNotEqual(result.exit_code, 0)
 
     def test_query_where_option(self) -> None:
         query_result = {"ids": [["1"]], "documents": [["hello"]]}
@@ -674,6 +741,7 @@ class CliTests(unittest.TestCase):
             "notes",
             "Where is Romeo?",
             {"ticket": "PROJ-123"},
+            None,
         )
         self.assertEqual(result.exit_code, 0)
 
@@ -695,6 +763,7 @@ class CliTests(unittest.TestCase):
             "notes",
             "Where is Romeo?",
             {"ticket": "PROJ-123"},
+            None,
         )
         self.assertEqual(result.exit_code, 0)
 

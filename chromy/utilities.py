@@ -96,8 +96,10 @@ def run_query(
     collection_name: str,
     query_text: str,
     where: dict[str, str] | None = None,
+    n_results: int | None = None,
 ) -> QueryResult:
-    return query_data(collection_name, [query_text], where)
+    """Query a collection, optionally filtered and limited by top-k."""
+    return query_data(collection_name, [query_text], where, n_results)
 
 
 def is_probably_text_file(path: str | Path, sample_size: int = 8192) -> bool:

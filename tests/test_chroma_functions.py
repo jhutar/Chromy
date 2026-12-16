@@ -76,6 +76,35 @@ class QueryDataTests(unittest.TestCase):
             where={"$and": [{"a": "1"}, {"b": "2"}]},
         )
 
+    def test_query_n_results_is_passed_through(self) -> None:
+        collection = MagicMock()
+
+        with patch(
+            "chromy.chroma_functions._get_client_and_collection",
+            return_value=(None, collection),
+        ):
+            query_data("notes", ["hello"], n_results=25)
+
+        collection.query.assert_called_once_with(
+            query_texts=["hello"],
+            n_results=25,
+        )
+
+    def test_query_n_results_with_where(self) -> None:
+        collection = MagicMock()
+
+        with patch(
+            "chromy.chroma_functions._get_client_and_collection",
+            return_value=(None, collection),
+        ):
+            query_data("notes", ["hello"], {"ticket": "PROJ-123"}, n_results=25)
+
+        collection.query.assert_called_once_with(
+            query_texts=["hello"],
+            where={"ticket": "PROJ-123"},
+            n_results=25,
+        )
+
     def test_query_empty_texts_returns_empty_result(self) -> None:
         result = query_data("notes", [])
 

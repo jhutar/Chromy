@@ -4,7 +4,7 @@ import os
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from typing import cast
+from typing import Any, cast
 from uuid import uuid4
 
 import chromadb
@@ -302,7 +302,22 @@ def query_data(
     collection_name: str,
     texts: Sequence[str],
     where: Mapping[str, str] | None = None,
+    n_results: int | None = None,
 ) -> QueryResult:
+    """
+    Query a collection, optionally with a metadata filter and result limit.
+
+    Args:
+        collection_name (str): The collection to query.
+        texts (Sequence[str]): The query text(s).
+        where (Mapping[str, str] | None): Optional metadata filter.
+        n_results (int | None): Number of results to return (top-k); when
+            ``None``, Chroma's default is used.
+
+    Returns:
+        QueryResult: The query result from Chroma.
+    """
+
     if not texts:
         return {
             "ids": [],
@@ -317,7 +332,10 @@ def query_data(
 
     _, collection = _get_client_and_collection(collection_name)
 
-    if where is None:
-        return collection.query(query_texts=list(texts))
+    query_kwargs: dict[str, Any] = {"query_texts": list(texts)}
+    if where is not None:
+        query_kwargs["where"] = build_where(where)
+    if n_results is not None:
+        query_kwargs["n_results"] = n_results
 
-    return collection.query(query_texts=list(texts), where=build_where(where))
+    return collection.query(**query_kwargs)
