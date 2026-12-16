@@ -307,7 +307,7 @@ delete-collection <collection> | dc <collection>
 count <collection> | c <collection>
 import <collection> <file> [<file> ...] [--metadata <key>=<value>[,...]] | i <collection> <file> [<file> ...] [--metadata <key>=<value>[,...]]
 batch-import <collection> <directory> [--metadata-file <file>] | bi <collection> <directory> [--metadata-file <file>]
-query <collection> <query_text> [--where <key>=<value>[,...]] [--n-results <n>] [--mode <keyword|semantic|hybrid>] | q <collection> <query_text> [--where <key>=<value>[,...]] [--n-results <n>] [--mode <keyword|semantic|hybrid>]
+query <collection> <query_text> [--where <key>=<value>[,...]] [--n-results <n>] [--mode <keyword|semantic|hybrid>] [--post-grep <pattern>] | q <collection> <query_text> [--where <key>=<value>[,...]] [--n-results <n>] [--mode <keyword|semantic|hybrid>] [--post-grep <pattern>]
 delete <collection> --where <key>=<value>[,...] | del <collection> --where <key>=<value>[,...]
 ```
 
@@ -408,6 +408,10 @@ chromy query notes "any open items?" --where ticket=PROJ-123,content_type=commen
 # switch search mode (keyword / semantic / hybrid)
 chromy query notes "PROJ-123 false positive" --mode keyword
 chromy query notes "PROJ-123 false positive" --mode hybrid
+# post-filter results by a regex over the full stored document text;
+# ranking order is kept, non-matching results are dropped
+chromy query notes "How do I configure this project?" --post-grep "KONFLUX-[0-9]+"
+chromy query notes "How do I configure this project?" --post-grep "[sS]omething"
 # alias
 chromy q notes "How do I configure this project?"
 ```
@@ -542,6 +546,31 @@ chromy query notes "why did the detector flag that incident?" --mode hybrid
 # combines with --where and --n-results
 chromy query tasks "PROJ-123" --mode keyword --where task_id=PROJ-123 -n 5
 ```
+
+### `query --post-grep`
+
+Post-filter `query` results with a regex over the full stored document text
+(the chunks ingested, not just the preview shown in results). Use it when you
+know an exact word, identifier, or phrase that must appear — an error string,
+a handle like `@somebody`, a ticket ID — but do not want to drop semantic
+ranking:
+
+```bash
+# keep only results mentioning any Konflux ticket
+chromy query notes "detector incident" --post-grep "KONFLUX-[0-9]+"
+# regex works, e.g. match both spellings
+chromy query notes "How do I configure this?" --post-grep "[sS]omething"
+# plain substring match works too (every plain string is a valid regex)
+chromy query notes "How do I configure this?" --post-grep kanary
+```
+
+- The filter runs *after* the search: ranking order is preserved and
+  non-matching results are simply dropped.
+- For the pool of candidates the search first retrieves at least
+  `max(100, 5 x --n-results)` results, then keeps the top `--n-results`
+  survivors.
+- `--where` filtering, `--n-results`, and `--mode` all combine with
+  `--post-grep`; an invalid pattern fails with exit code 1.
 
 ## Notes
 

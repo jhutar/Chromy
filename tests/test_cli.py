@@ -248,7 +248,7 @@ class CliTests(unittest.TestCase):
                 result = _invoke(["q", "notes", "Where is Romeo?"])
 
             mocked.assert_called_once_with(
-                "notes", "Where is Romeo?", None, None, "semantic"
+                "notes", "Where is Romeo?", None, None, "semantic", None
             )
             self.assertEqual(result.exit_code, 0)
             self.assertEqual(result.stdout, "1\n")
@@ -653,7 +653,9 @@ class CliTests(unittest.TestCase):
         ):
             result = _invoke(["query", "notes", "Where is Romeo?"])
 
-        run.assert_called_once_with("notes", "Where is Romeo?", None, None, "semantic")
+        run.assert_called_once_with(
+            "notes", "Where is Romeo?", None, None, "semantic", None
+        )
         format_result.assert_called_once_with(query_result)
         self.assertEqual(result.exit_code, 0)
         self.assertEqual(result.stdout, "Query results:\n1\n")
@@ -672,7 +674,9 @@ class CliTests(unittest.TestCase):
                 ["query", "notes", "Where is Romeo?", "--n-results", "25"],
             )
 
-        run.assert_called_once_with("notes", "Where is Romeo?", None, 25, "semantic")
+        run.assert_called_once_with(
+            "notes", "Where is Romeo?", None, 25, "semantic", None
+        )
         self.assertEqual(result.exit_code, 0)
 
     def test_query_n_results_option_short_alias(self) -> None:
@@ -687,7 +691,9 @@ class CliTests(unittest.TestCase):
         ):
             result = _invoke(["q", "notes", "Where is Romeo?", "-n", "25"])
 
-        run.assert_called_once_with("notes", "Where is Romeo?", None, 25, "semantic")
+        run.assert_called_once_with(
+            "notes", "Where is Romeo?", None, 25, "semantic", None
+        )
         self.assertEqual(result.exit_code, 0)
 
     def test_query_n_results_with_where_option(self) -> None:
@@ -718,6 +724,7 @@ class CliTests(unittest.TestCase):
             {"ticket": "PROJ-123"},
             25,
             "semantic",
+            None,
         )
         self.assertEqual(result.exit_code, 0)
 
@@ -749,8 +756,34 @@ class CliTests(unittest.TestCase):
             {"ticket": "PROJ-123"},
             None,
             "hybrid",
+            None,
         )
         self.assertEqual(result.exit_code, 0)
+
+    def test_query_post_grep_option(self) -> None:
+        query_result = {"ids": [["1"]], "documents": [["hello"]]}
+
+        with (
+            patch("chromy.handlers.query.run_query", return_value=query_result) as run,
+            patch(
+                "chromy.handlers.query.format_query_result",
+                return_value=["Query results:", "1"],
+            ),
+        ):
+            result = _invoke(
+                ["query", "notes", "Where is Romeo?", "--post-grep", "[sS]omething"],
+            )
+
+        run.assert_called_once_with(
+            "notes", "Where is Romeo?", None, None, "semantic", "[sS]omething"
+        )
+        self.assertEqual(result.exit_code, 0)
+
+    def test_query_post_grep_rejects_invalid_pattern(self) -> None:
+        result = _invoke(["query", "notes", "hello", "--post-grep", "["])
+
+        self.assertNotEqual(result.exit_code, 0)
+        self.assertIn("Invalid --post-grep pattern", result.stdout)
 
     def test_query_mode_rejects_unknown_value(self) -> None:
         result = _invoke(["query", "notes", "hello", "--mode", "bogus"])
@@ -782,6 +815,7 @@ class CliTests(unittest.TestCase):
             {"ticket": "PROJ-123"},
             None,
             "semantic",
+            None,
         )
         self.assertEqual(result.exit_code, 0)
 
@@ -805,6 +839,7 @@ class CliTests(unittest.TestCase):
             {"ticket": "PROJ-123"},
             None,
             "semantic",
+            None,
         )
         self.assertEqual(result.exit_code, 0)
 

@@ -277,6 +277,94 @@ class RunQueryModeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Unknown query mode"):
             run_query("notes", "hello", mode="bogus")
 
+    def test_semantic_post_grep_filters_and_queries_larger_pool(self) -> None:
+        doc_matching = "the detector flagged a genuine incident"
+        doc_other = "totally unrelated text about gardening"
+        semantic = {
+            "ids": [["1", "2"]],
+            "documents": [[doc_matching, doc_other]],
+            "metadatas": [
+                [
+                    {"file_name": "a.txt"},
+                    {"file_name": "b.txt"},
+                ]
+            ],
+            "distances": [[0.1, 0.9]],
+        }
+
+        with patch("chromy.utilities.query_data", return_value=semantic) as query_data:
+            result = run_query("notes", "incident", n_results=5, post_grep="incident")
+
+        # Pool must be larger than the requested top-k.
+        query_data.assert_called_once_with("notes", ["incident"], None, 100)
+        self.assertEqual(result["ids"], [["1"]])
+        self.assertEqual(result["documents"], [[doc_matching]])
+        self.assertEqual(result["metadatas"], [[{"file_name": "a.txt"}]])
+        self.assertEqual(result["distances"], [[0.1]])
+
+    def test_semantic_post_grep_uses_regex(self) -> None:
+        semantic = {
+            "ids": [["1", "2"]],
+            "documents": [["Something happened", "something else"]],
+            "metadatas": [[{}, {}]],
+            "distances": [[0.1, 0.9]],
+        }
+
+        with patch("chromy.utilities.query_data", return_value=semantic):
+            result = run_query("notes", "hello", post_grep="[sS]omething")
+
+        self.assertEqual(result["ids"], [["1", "2"]])
+
+    def test_keyword_post_grep_drops_non_matching_results(self) -> None:
+        documents = [
+            "the detector flagged a genuine incident in the garden",
+            "the detector flagged a genuine incident elsewhere",
+        ]
+        corpus = (
+            ["1", "2"],
+            documents,
+            [{"file_name": "a.txt"}, {"file_name": "b.txt"}],
+        )
+
+        with patch(
+            "chromy.utilities.fetch_documents",
+            return_value=corpus,
+        ):
+            result = run_query(
+                "notes", "detector incident", mode="keyword", post_grep="garden"
+            )
+
+        # Only the garden document survives, even though it ranks second.
+        self.assertEqual(result["ids"], [["1"]])
+        self.assertEqual(result["documents"], [[documents[0]]])
+
+    def test_hybrid_post_grep_drops_non_matching_results(self) -> None:
+        ids, documents, metadatas = self._corpus()
+        semantic = {
+            "ids": [["2", "1"]],
+            "documents": [[documents[1], documents[0]]],
+            "metadatas": [[metadatas[1], metadatas[0]]],
+            "distances": [[0.9, 0.8]],
+        }
+
+        with (
+            patch(
+                "chromy.utilities.fetch_documents",
+                return_value=(ids, documents, metadatas),
+            ),
+            patch("chromy.utilities.query_data", return_value=semantic),
+        ):
+            result = run_query(
+                "notes", "detector incident", mode="hybrid", post_grep="gardening"
+            )
+
+        self.assertEqual(result["ids"], [["2"]])
+        self.assertEqual(result["documents"], [[documents[1]]])
+
+    def test_invalid_post_grep_pattern_raises(self) -> None:
+        with self.assertRaisesRegex(ValueError, "Invalid --post-grep pattern"):
+            run_query("notes", "hello", post_grep="[")
+
 
 if __name__ == "__main__":
     unittest.main()

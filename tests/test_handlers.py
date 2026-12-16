@@ -390,7 +390,7 @@ class HandlerTests(unittest.TestCase):
                 "hello",
             )
 
-        run.assert_called_once_with("notes", "hello", None, None, "semantic")
+        run.assert_called_once_with("notes", "hello", None, None, "semantic", None)
         format_result.assert_called_once_with(query_result)
         self.assertEqual(exit_code, 0)
         self.assertEqual(output, "Query results:\n1\n")
@@ -412,7 +412,7 @@ class HandlerTests(unittest.TestCase):
                 25,
             )
 
-        run.assert_called_once_with("notes", "hello", None, 25, "semantic")
+        run.assert_called_once_with("notes", "hello", None, 25, "semantic", None)
         self.assertEqual(exit_code, 0)
 
     def test_query_passes_where_filter(self) -> None:
@@ -437,6 +437,7 @@ class HandlerTests(unittest.TestCase):
             {"ticket": "PROJ-123", "content_type": "comment"},
             None,
             "semantic",
+            None,
         )
         format_result.assert_called_once_with(query_result)
         self.assertEqual(exit_code, 0)
@@ -469,7 +470,31 @@ class HandlerTests(unittest.TestCase):
                 "hybrid",
             )
 
-        run.assert_called_once_with("notes", "hello", None, None, "hybrid")
+        run.assert_called_once_with("notes", "hello", None, None, "hybrid", None)
+        self.assertEqual(exit_code, 0)
+
+    def test_query_passes_post_grep(self) -> None:
+        query_result = {"ids": [["1"]], "documents": [["hello"]]}
+        with (
+            patch("chromy.handlers.query.run_query", return_value=query_result) as run,
+            patch(
+                "chromy.handlers.query.format_query_result",
+                return_value=["Query results:", "1"],
+            ),
+        ):
+            exit_code, _ = _capture_output(
+                handle_query,
+                "notes",
+                "hello",
+                None,
+                None,
+                "semantic",
+                "[sS]omething",
+            )
+
+        run.assert_called_once_with(
+            "notes", "hello", None, None, "semantic", "[sS]omething"
+        )
         self.assertEqual(exit_code, 0)
 
     def test_delete_records_parses_where_filter(self) -> None:

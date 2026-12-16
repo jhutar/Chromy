@@ -314,9 +314,25 @@ def query(
             ),
         ),
     ] = QueryMode.SEMANTIC,
+    post_grep: Annotated[
+        str | None,
+        typer.Option(
+            "--post-grep",
+            help=(
+                "Regex post-filter applied to the full stored document text "
+                "after the search. Keeps the ranking order and drops "
+                "non-matching results."
+            ),
+            metavar="PATTERN",
+        ),
+    ] = None,
 ) -> None:
     try:
-        _run(lambda: handle_query(collection, query_text, where, n_results, mode.value))
+        _run(
+            lambda: handle_query(
+                collection, query_text, where, n_results, mode.value, post_grep
+            )
+        )
     except NotFoundError:
         _fail(f"Collection '{collection}' does not exist.")
     except ValueError as exc:

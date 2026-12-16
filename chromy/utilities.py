@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -23,6 +24,11 @@ from chromy.search import (
 )
 
 DEFAULT_N_RESULTS = 10
+
+# Candidate pool sizes for --post-grep: the search first retrieves this many
+# results (at least), then drops non-matching ones and keeps the top n-results.
+POST_GREP_POOL_MINIMUM = 100
+POST_GREP_POOL_MULTIPLIER = 5
 
 
 def parse_key_value_pairs(s: str, option_name: str) -> dict[str, str]:
@@ -109,6 +115,7 @@ def run_query(
     where: dict[str, str] | None = None,
     n_results: int | None = None,
     mode: str = QueryMode.SEMANTIC.value,
+    post_grep: str | None = None,
 ) -> QueryResult:
     """
     Query a collection in keyword, semantic, or hybrid mode.
@@ -125,9 +132,13 @@ def run_query(
             ``None``, the database default is used for semantic mode and
             ``DEFAULT_N_RESULTS`` for the other modes.
         mode (str): One of ``keyword``, ``semantic``, ``hybrid``.
+        post_grep (str | None): Regex post-filter applied to the full stored
+            document text after the search; non-matching results are dropped
+            and ranking order is preserved.
 
     Raises:
-        ValueError: If ``mode`` is not a known query mode.
+        ValueError: If ``mode`` is not a known query mode or ``post_grep`` is
+            not a valid regex.
 
     Returns:
         QueryResult: The query result, with relevance scores in ``distances``
@@ -137,10 +148,21 @@ def run_query(
     if mode not in (query_mode.value for query_mode in QueryMode):
         raise ValueError(f"Unknown query mode: {mode}")
 
-    if mode == QueryMode.SEMANTIC.value:
-        return query_data(collection_name, [query_text], where, n_results)
-
+    pattern = _compile_post_grep(post_grep) if post_grep is not None else None
     top_k = n_results if n_results is not None else DEFAULT_N_RESULTS
+    pool_k = _post_grep_pool_size(top_k) if pattern is not None else None
+
+    if mode == QueryMode.SEMANTIC.value:
+        result = query_data(
+            collection_name,
+            [query_text],
+            where,
+            pool_k if pool_k is not None else n_results,
+        )
+        if pattern is not None:
+            return _filter_query_result(result, pattern, top_k)
+        return result
+
     ids, documents, metadatas = fetch_documents(collection_name, where)
 
     query_tokens = tokenize(query_text)
@@ -153,6 +175,10 @@ def run_query(
         )
         if score > 0
     ]
+    if pattern is not None:
+        keyword_ranking = [
+            index for index in keyword_ranking if pattern.search(documents[index])
+        ]
 
     if mode == QueryMode.KEYWORD.value:
         return _build_result(
@@ -162,11 +188,78 @@ def run_query(
             metadatas,
         )
 
-    semantic = query_data(collection_name, [query_text], where, top_k)
+    semantic = query_data(
+        collection_name,
+        [query_text],
+        where,
+        pool_k if pool_k is not None else top_k,
+    )
     semantic_ids = semantic.get("ids", [[]])[0] if semantic.get("ids") else []
     fused = reciprocal_rank_fusion([semantic_ids, [ids[i] for i in keyword_ranking]])
+    if pattern is not None:
+        index_by_id = {record_id: index for index, record_id in enumerate(ids)}
+        fused = [
+            (record_id, score)
+            for record_id, score in fused
+            if pattern.search(documents[index_by_id[record_id]])
+        ]
 
     return _build_result(fused[:top_k], ids, documents, metadatas)
+
+
+def _compile_post_grep(pattern: str) -> re.Pattern[str]:
+    """Compile the ``--post-grep`` regex, raising ``ValueError`` on bad input."""
+
+    try:
+        return re.compile(pattern)
+    except re.error as exc:
+        raise ValueError(f"Invalid --post-grep pattern: {exc}") from exc
+
+
+def _post_grep_pool_size(top_k: int) -> int:
+    """Return the candidate pool size for post-grep filtering."""
+
+    return max(POST_GREP_POOL_MINIMUM, POST_GREP_POOL_MULTIPLIER * top_k)
+
+
+def _filter_query_result(
+    result: QueryResult,
+    pattern: re.Pattern[str],
+    top_k: int,
+) -> QueryResult:
+    """
+    Keep only result rows whose full document text matches ``pattern``.
+
+    Args:
+        result (QueryResult): A single-query Chroma result.
+        pattern (re.Pattern[str]): The compiled post-grep regex.
+        top_k (int): Maximum number of rows to keep.
+
+    Returns:
+        QueryResult: Filtered result, preserving the original ranking order.
+    """
+
+    ids = (result.get("ids") or [[]])[0]
+    documents = (result.get("documents") or [[]])[0]
+    metadatas = (result.get("metadatas") or [[]])[0]
+    distances = (result.get("distances") or [[]])[0]
+
+    kept = [
+        index for index, document in enumerate(documents) if pattern.search(document)
+    ][:top_k]
+
+    return {
+        "ids": [[ids[index] for index in kept]],
+        "documents": [[documents[index] for index in kept]],
+        "metadatas": [[metadatas[index] for index in kept]],
+        "distances": [[distances[index] for index in kept]],
+        "embeddings": None,
+        "uris": None,
+        "data": None,
+        "included": list(
+            result.get("included") or ["documents", "metadatas", "distances"]
+        ),
+    }
 
 
 def _build_result(
