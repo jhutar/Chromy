@@ -1,17 +1,28 @@
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from pathlib import Path
+from typing import Any
 
 from chromadb import QueryResult
 
 from chromy.chroma_functions import (
     add_data,
     delete_data,
+    fetch_documents,
     has_data_for_file,
     query_data,
 )
 from chromy.chunking import chunk_file
 from chromy.embedding import Embedder, embed
+from chromy.search import (
+    QueryMode,
+    bm25_scores,
+    reciprocal_rank_fusion,
+    tokenize,
+)
+
+DEFAULT_N_RESULTS = 10
 
 
 def parse_key_value_pairs(s: str, option_name: str) -> dict[str, str]:
@@ -97,9 +108,113 @@ def run_query(
     query_text: str,
     where: dict[str, str] | None = None,
     n_results: int | None = None,
+    mode: str = QueryMode.SEMANTIC.value,
 ) -> QueryResult:
-    """Query a collection, optionally filtered and limited by top-k."""
-    return query_data(collection_name, [query_text], where, n_results)
+    """
+    Query a collection in keyword, semantic, or hybrid mode.
+
+    ``semantic`` delegates to vector search. ``keyword`` ranks the (optionally
+    filtered) documents with BM25. ``hybrid`` runs both and merges the two
+    rankings with Reciprocal Rank Fusion.
+
+    Args:
+        collection_name (str): The target collection.
+        query_text (str): The query text.
+        where (dict[str, str] | None): Optional metadata filter.
+        n_results (int | None): Number of results to return (top-k); when
+            ``None``, the database default is used for semantic mode and
+            ``DEFAULT_N_RESULTS`` for the other modes.
+        mode (str): One of ``keyword``, ``semantic``, ``hybrid``.
+
+    Raises:
+        ValueError: If ``mode`` is not a known query mode.
+
+    Returns:
+        QueryResult: The query result, with relevance scores in ``distances``
+        for keyword and hybrid modes.
+    """
+
+    if mode not in (query_mode.value for query_mode in QueryMode):
+        raise ValueError(f"Unknown query mode: {mode}")
+
+    if mode == QueryMode.SEMANTIC.value:
+        return query_data(collection_name, [query_text], where, n_results)
+
+    top_k = n_results if n_results is not None else DEFAULT_N_RESULTS
+    ids, documents, metadatas = fetch_documents(collection_name, where)
+
+    query_tokens = tokenize(query_text)
+    scores = bm25_scores(query_tokens, documents)
+    # Rank by descending BM25 score; skip documents with no matching term.
+    keyword_ranking = [
+        index
+        for index, score in sorted(
+            enumerate(scores), key=lambda item: (-item[1], item[0])
+        )
+        if score > 0
+    ]
+
+    if mode == QueryMode.KEYWORD.value:
+        return _build_result(
+            [(ids[i], scores[i]) for i in keyword_ranking[:top_k]],
+            ids,
+            documents,
+            metadatas,
+        )
+
+    semantic = query_data(collection_name, [query_text], where, top_k)
+    semantic_ids = semantic.get("ids", [[]])[0] if semantic.get("ids") else []
+    fused = reciprocal_rank_fusion([semantic_ids, [ids[i] for i in keyword_ranking]])
+
+    return _build_result(fused[:top_k], ids, documents, metadatas)
+
+
+def _build_result(
+    ranked: Sequence[tuple[str, float]],
+    ids: Sequence[str],
+    documents: Sequence[str],
+    metadatas: Sequence[Mapping[str, Any]],
+) -> QueryResult:
+    """
+    Build a single-query ``QueryResult`` from ranked ``(id, score)`` pairs.
+
+    Args:
+        ranked (Sequence[tuple[str, float]]): Record ids with relevance
+            scores, best first.
+        ids (Sequence[str]): All record ids from the corpus fetch.
+        documents (Sequence[str]): All document texts.
+        metadatas (Sequence[Mapping[str, Any]]): All metadata rows.
+
+    Returns:
+        QueryResult: The result consumed by the output formatter.
+    """
+
+    index_by_id = {record_id: index for index, record_id in enumerate(ids)}
+
+    result_ids: list[str] = []
+    result_scores: list[float] = []
+    result_documents: list[str] = []
+    result_metadatas: list[Mapping[str, Any]] = []
+
+    for record_id, score in ranked:
+        index = index_by_id.get(record_id)
+        if index is None:
+            continue
+        result_ids.append(record_id)
+        result_scores.append(score)
+        result_documents.append(documents[index])
+        result_metadatas.append(metadatas[index])
+
+    return {
+        "ids": [result_ids],
+        "documents": [result_documents],
+        "metadatas": [result_metadatas],
+        "distances": [result_scores],
+        "embeddings": None,
+        "uris": None,
+        "data": None,
+        "included": ["documents", "metadatas", "distances"],
+    }
 
 
 def is_probably_text_file(path: str | Path, sample_size: int = 8192) -> bool:

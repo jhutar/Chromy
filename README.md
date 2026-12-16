@@ -82,6 +82,7 @@ development and builds.
 │   ├── cli.py                   # Typer commands, aliases, and CLI error handling
 │   ├── chroma_functions.py      # Chroma client and collection/data operations
 │   ├── utilities.py             # ingestion, querying, and text-file detection
+│   ├── search.py               # BM25 and reciprocal rank fusion ranking
 │   ├── output.py                # Rich terminal formatting
 │   ├── errors.py                # shared application exceptions
 │   ├── chunking/service.py      # semantic text chunking
@@ -306,7 +307,7 @@ delete-collection <collection> | dc <collection>
 count <collection> | c <collection>
 import <collection> <file> [<file> ...] [--metadata <key>=<value>[,...]] | i <collection> <file> [<file> ...] [--metadata <key>=<value>[,...]]
 batch-import <collection> <directory> [--metadata-file <file>] | bi <collection> <directory> [--metadata-file <file>]
-query <collection> <query_text> [--where <key>=<value>[,...]] [--n-results <n>] | q <collection> <query_text> [--where <key>=<value>[,...]] [--n-results <n>]
+query <collection> <query_text> [--where <key>=<value>[,...]] [--n-results <n>] [--mode <keyword|semantic|hybrid>] | q <collection> <query_text> [--where <key>=<value>[,...]] [--n-results <n>] [--mode <keyword|semantic|hybrid>]
 delete <collection> --where <key>=<value>[,...] | del <collection> --where <key>=<value>[,...]
 ```
 
@@ -404,6 +405,9 @@ chromy query notes "How do I configure this project?" -n 50
 # filter by metadata (multiple pairs are ANDed)
 chromy query notes "what is the status?" --where ticket=PROJ-123
 chromy query notes "any open items?" --where ticket=PROJ-123,content_type=comment
+# switch search mode (keyword / semantic / hybrid)
+chromy query notes "PROJ-123 false positive" --mode keyword
+chromy query notes "PROJ-123 false positive" --mode hybrid
 # alias
 chromy q notes "How do I configure this project?"
 ```
@@ -508,6 +512,36 @@ chromy query tasks "what is the status?" --where task_id=PROJ-123 --n-results 50
 
 - Every result shows its number, distance, and metadata, so longer result
   lists stay readable.
+
+### `query --mode`
+
+Choose how `query` matches documents. The default (`semantic`) preserves the
+original behavior:
+
+- `keyword` — exact text matching with BM25, the classic ranking algorithm
+  used by search engines like Lucene/Elasticsearch. It counts how often your
+  search terms appear in a document and weighs rare terms higher than common
+  ones. Use it for exact names, identifiers, or error strings.
+- `semantic` — vector search (the default). Matches the *meaning* of the
+  query, so "car" can match "vehicle", but it can miss literal keyword
+  matches and ranks approximately. Use it for fuzzy "what was that about X"
+  questions.
+- `hybrid` — runs both and merges the two rankings with Reciprocal Rank
+  Fusion (RRF): each document earns `1/(60 + rank)` points from each ranking
+  it appears in, so documents that rank well in *either* list score high.
+  Recommended for general search, especially when the query may use different
+  words than the documents (vocabulary mismatch).
+
+In `keyword` and `hybrid` modes the `distance` field shown per result is a
+relevance score (higher is better) instead of a vector distance. `--where`
+filtering and `--n-results` work in all modes.
+
+```bash
+chromy query notes "PROJ-123 connection refused" --mode keyword
+chromy query notes "why did the detector flag that incident?" --mode hybrid
+# combines with --where and --n-results
+chromy query tasks "PROJ-123" --mode keyword --where task_id=PROJ-123 -n 5
+```
 
 ## Notes
 

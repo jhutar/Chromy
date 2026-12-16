@@ -19,6 +19,7 @@ from chromy.handlers.delete_collection import (
 from chromy.handlers.import_data import handle_import
 from chromy.handlers.list_collections import handle_list_collections
 from chromy.handlers.query import handle_query
+from chromy.search import QueryMode
 
 app = typer.Typer(
     help=(
@@ -302,9 +303,20 @@ def query(
             metavar="N",
         ),
     ] = None,
+    mode: Annotated[
+        QueryMode,
+        typer.Option(
+            "--mode",
+            help=(
+                "Search mode: 'keyword' matches exact terms (BM25), "
+                "'semantic' matches meaning (vectors, default), 'hybrid' "
+                "combines both with reciprocal rank fusion."
+            ),
+        ),
+    ] = QueryMode.SEMANTIC,
 ) -> None:
     try:
-        _run(lambda: handle_query(collection, query_text, where, n_results))
+        _run(lambda: handle_query(collection, query_text, where, n_results, mode.value))
     except NotFoundError:
         _fail(f"Collection '{collection}' does not exist.")
     except ValueError as exc:

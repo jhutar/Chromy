@@ -298,6 +298,39 @@ def add_data(
     )
 
 
+def fetch_documents(
+    collection_name: str,
+    where: Mapping[str, str] | None = None,
+) -> tuple[list[str], list[str], list[Mapping[str, Any]]]:
+    """
+    Fetch every document id, text, and metadata row from a collection.
+
+    Used by keyword and hybrid search, which rank the full (optionally
+    filtered) corpus in memory.
+
+    Args:
+        collection_name (str): The collection to read.
+        where (Mapping[str, str] | None): Optional metadata filter.
+
+    Returns:
+        tuple: Parallel lists of ids, documents, and metadatas.
+    """
+
+    _, collection = _get_client_and_collection(collection_name)
+
+    get_kwargs: dict[str, Any] = {"include": ["documents", "metadatas"]}
+    if where is not None:
+        get_kwargs["where"] = build_where(where)
+
+    result = collection.get(**get_kwargs)
+
+    return (
+        list(result.get("ids") or []),
+        list(result.get("documents") or []),
+        list(result.get("metadatas") or []),
+    )
+
+
 def query_data(
     collection_name: str,
     texts: Sequence[str],

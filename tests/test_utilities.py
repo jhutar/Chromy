@@ -3,7 +3,7 @@ from __future__ import annotations
 import unittest
 from unittest.mock import MagicMock, call, patch
 
-from chromy.utilities import ingest_file, parse_key_value_pairs
+from chromy.utilities import ingest_file, parse_key_value_pairs, run_query
 
 
 class KeyValueParserTests(unittest.TestCase):
@@ -174,6 +174,108 @@ class UtilityTests(unittest.TestCase):
             ],
         )
         self.assertEqual(records_added, 1)
+
+
+class RunQueryModeTests(unittest.TestCase):
+    def _corpus(self) -> tuple[list[str], list[str], list[dict[str, str]]]:
+        return (
+            ["1", "2"],
+            [
+                "the detector flagged a genuine incident",
+                "totally unrelated text about gardening",
+            ],
+            [{"file_name": "a.txt"}, {"file_name": "b.txt"}],
+        )
+
+    def test_keyword_mode_ranks_by_bm25(self) -> None:
+        ids, documents, metadatas = self._corpus()
+
+        with patch(
+            "chromy.utilities.fetch_documents",
+            return_value=(ids, documents, metadatas),
+        ):
+            result = run_query("notes", "detector incident", mode="keyword")
+
+        self.assertEqual(result["ids"], [["1"]])
+        self.assertEqual(result["documents"], [[documents[0]]])
+        result_metadatas = result["metadatas"] or [[]]
+        self.assertEqual(len(result_metadatas[0]), 1)
+        distances = result["distances"] or [[]]
+        self.assertEqual(len(distances[0]), 1)
+        self.assertGreater(distances[0][0], 0)
+
+    def test_keyword_mode_respects_n_results_and_where(self) -> None:
+        ids, documents, metadatas = self._corpus()
+        where = {"ticket": "PROJ-123"}
+
+        with (
+            patch(
+                "chromy.utilities.fetch_documents",
+                return_value=(ids, documents, metadatas),
+            ) as fetch,
+            patch("chromy.utilities.query_data") as query_data,
+        ):
+            result = run_query(
+                "notes", "detector incident", where, n_results=1, mode="keyword"
+            )
+
+        fetch.assert_called_once_with("notes", where)
+        query_data.assert_not_called()
+        self.assertEqual(result["ids"], [["1"]])
+
+    def test_keyword_mode_without_matches_returns_empty(self) -> None:
+        ids, documents, metadatas = self._corpus()
+
+        with patch(
+            "chromy.utilities.fetch_documents",
+            return_value=(ids, documents, metadatas),
+        ):
+            result = run_query("notes", "zebra", mode="keyword")
+
+        self.assertEqual(result["ids"], [[]])
+        self.assertEqual(result["documents"], [[]])
+
+    def test_hybrid_mode_fuses_both_rankings(self) -> None:
+        ids, documents, metadatas = self._corpus()
+        semantic = {
+            "ids": [["2", "1"]],
+            "documents": [[documents[1], documents[0]]],
+            "metadatas": [[metadatas[1], metadatas[0]]],
+            "distances": [[0.9, 0.8]],
+        }
+
+        with (
+            patch(
+                "chromy.utilities.fetch_documents",
+                return_value=(ids, documents, metadatas),
+            ),
+            patch("chromy.utilities.query_data", return_value=semantic) as query_data,
+        ):
+            result = run_query("notes", "detector incident", mode="hybrid")
+
+        query_data.assert_called_once_with("notes", ["detector incident"], None, 10)
+        fused_ids = (result["ids"] or [[]])[0]
+        # "1" tops the keyword list and is in the semantic list too, so RRF
+        # must place it first.
+        self.assertEqual(fused_ids[0], "1")
+        self.assertEqual(set(fused_ids), {"1", "2"})
+        result_documents = result["documents"] or [[]]
+        result_metadatas = result["metadatas"] or [[]]
+        self.assertEqual(result_documents[0][0], documents[0])
+        self.assertEqual(result_metadatas[0][0], metadatas[0])
+
+    def test_semantic_mode_delegates_to_query_data(self) -> None:
+        with patch(
+            "chromy.utilities.query_data", return_value={"ids": [["1"]]}
+        ) as query_data:
+            result = run_query("notes", "hello")
+
+        query_data.assert_called_once_with("notes", ["hello"], None, None)
+        self.assertEqual(result["ids"], [["1"]])
+
+    def test_unknown_mode_raises(self) -> None:
+        with self.assertRaisesRegex(ValueError, "Unknown query mode"):
+            run_query("notes", "hello", mode="bogus")
 
 
 if __name__ == "__main__":

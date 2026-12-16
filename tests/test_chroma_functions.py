@@ -13,6 +13,7 @@ from chromy.chroma_functions import (
     build_where,
     create_collection,
     delete_data,
+    fetch_documents,
     get_client,
     get_collection_embedding_context,
     list_collections,
@@ -109,6 +110,42 @@ class QueryDataTests(unittest.TestCase):
         result = query_data("notes", [])
 
         self.assertEqual(result["ids"], [])
+
+
+class FetchDocumentsTests(unittest.TestCase):
+    def test_fetch_documents_without_where(self) -> None:
+        collection = MagicMock()
+        collection.get.return_value = {
+            "ids": ["1", "2"],
+            "documents": ["a", "b"],
+            "metadatas": [{"file_name": "a.txt"}, {"file_name": "b.txt"}],
+        }
+
+        with patch(
+            "chromy.chroma_functions._get_client_and_collection",
+            return_value=(None, collection),
+        ):
+            ids, documents, metadatas = fetch_documents("notes")
+
+        collection.get.assert_called_once_with(include=["documents", "metadatas"])
+        self.assertEqual(ids, ["1", "2"])
+        self.assertEqual(documents, ["a", "b"])
+        self.assertEqual(metadatas, [{"file_name": "a.txt"}, {"file_name": "b.txt"}])
+
+    def test_fetch_documents_with_where_filter(self) -> None:
+        collection = MagicMock()
+        collection.get.return_value = {"ids": [], "documents": [], "metadatas": []}
+
+        with patch(
+            "chromy.chroma_functions._get_client_and_collection",
+            return_value=(None, collection),
+        ):
+            fetch_documents("notes", {"ticket": "PROJ-123"})
+
+        collection.get.assert_called_once_with(
+            include=["documents", "metadatas"],
+            where={"ticket": "PROJ-123"},
+        )
 
 
 class DeleteDataTests(unittest.TestCase):
