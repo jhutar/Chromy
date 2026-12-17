@@ -224,11 +224,25 @@ def import_data(
             ),
         ),
     ] = False,
+    shorten_long_urls: Annotated[
+        bool,
+        typer.Option(
+            "--shorten-long-urls",
+            help=(
+                "Shorten http(s) URLs longer than 100 characters to their "
+                "first 100 characters plus '...' before chunking."
+            ),
+        ),
+    ] = False,
 ) -> None:
     try:
         _run(
             lambda: handle_import(
-                collection, files, metadata, drop_chunks_without_alphanumerics
+                collection,
+                files,
+                metadata,
+                drop_chunks_without_alphanumerics,
+                shorten_long_urls,
             )
         )
     except NotFoundError:
@@ -272,9 +286,23 @@ def batch_import_data(
             metavar="FILE",
         ),
     ] = None,
+    shorten_long_urls: Annotated[
+        bool,
+        typer.Option(
+            "--shorten-long-urls",
+            help=(
+                "Shorten http(s) URLs longer than 100 characters to their "
+                "first 100 characters plus '...' before chunking."
+            ),
+        ),
+    ] = False,
 ) -> None:
     try:
-        _run(lambda: handle_batch_import(collection, directory, metadata_file))
+        _run(
+            lambda: handle_batch_import(
+                collection, directory, metadata_file, shorten_long_urls
+            )
+        )
     except NotFoundError:
         _fail(f"Collection '{collection}' does not exist.")
     except FileNotFoundError as exc:

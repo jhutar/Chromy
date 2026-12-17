@@ -88,6 +88,7 @@ def ingest_file(
     embedding_function: Embedder,
     chunk_size: int,
     drop_chunks_without_alphanumerics: bool = False,
+    shorten_long_urls: bool = False,
 ) -> int:
     """
     Chunk, embed, and add the file at ``file_path`` to ``collection_name``.
@@ -102,6 +103,8 @@ def ingest_file(
         chunk_size (int): The per-chunk token budget for the collection's model.
         drop_chunks_without_alphanumerics (bool): When ``True``, drop chunks
             that contain no alphanumeric character before embedding.
+        shorten_long_urls (bool): When ``True``, shorten http(s) URLs longer
+            than 100 characters before chunking.
 
     Returns:
         int: The number of records added.
@@ -117,6 +120,7 @@ def ingest_file(
         file_path,
         chunk_size=chunk_size,
         drop_chunks_without_alphanumerics=drop_chunks_without_alphanumerics,
+        shorten_long_urls=shorten_long_urls,
     )
     embeddings = embed(chunks, embedding_function=embedding_function)
     add_data(collection_name, embeddings, effective_file_name, metadata)

@@ -226,6 +226,7 @@ class CliTests(unittest.TestCase):
                 embedding_function="EMBEDDER",
                 chunk_size=204,
                 drop_chunks_without_alphanumerics=False,
+                shorten_long_urls=False,
             )
             self.assertEqual(result.exit_code, 0)
             self.assertEqual(
@@ -291,6 +292,7 @@ class CliTests(unittest.TestCase):
             embedding_function="EMBEDDER",
             chunk_size=204,
             drop_chunks_without_alphanumerics=False,
+            shorten_long_urls=False,
         )
         self.assertEqual(result.exit_code, 0)
         self.assertEqual(
@@ -327,6 +329,7 @@ class CliTests(unittest.TestCase):
             embedding_function="EMBEDDER",
             chunk_size=204,
             drop_chunks_without_alphanumerics=False,
+            shorten_long_urls=False,
         )
         self.assertEqual(result.exit_code, 0)
 
@@ -357,6 +360,68 @@ class CliTests(unittest.TestCase):
             embedding_function="EMBEDDER",
             chunk_size=204,
             drop_chunks_without_alphanumerics=True,
+            shorten_long_urls=False,
+        )
+        self.assertEqual(result.exit_code, 0)
+
+    def test_import_data_shorten_long_urls(self) -> None:
+        with (
+            patch(
+                "chromy.handlers.import_data.get_collection_embedding_context",
+                return_value=("EMBEDDER", 204),
+            ),
+            patch(
+                "chromy.handlers.import_data.ingest_file",
+                return_value=3,
+            ) as ingest_file,
+        ):
+            result = _invoke(
+                [
+                    "import",
+                    "notes",
+                    "romeo_and_juliet.txt",
+                    "--shorten-long-urls",
+                ],
+            )
+
+        ingest_file.assert_called_once_with(
+            "notes",
+            self._fixture_path("romeo_and_juliet.txt"),
+            None,
+            embedding_function="EMBEDDER",
+            chunk_size=204,
+            drop_chunks_without_alphanumerics=False,
+            shorten_long_urls=True,
+        )
+        self.assertEqual(result.exit_code, 0)
+
+    def test_batch_import_data_shorten_long_urls(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            (directory / "a.md").write_text("a", encoding="utf-8")
+
+            with (
+                patch(
+                    "chromy.handlers.batch_import_data.get_collection_embedding_context",
+                    return_value=("EMBEDDER", 204),
+                ),
+                patch(
+                    "chromy.handlers.import_data.ingest_file",
+                    return_value=3,
+                ) as ingest_file,
+            ):
+                result = _invoke(
+                    ["batch-import", "notes", str(directory), "--shorten-long-urls"],
+                )
+
+        ingest_file.assert_called_once_with(
+            "notes",
+            str(directory / "a.md"),
+            None,
+            embedding_function="EMBEDDER",
+            chunk_size=204,
+            drop_chunks_without_alphanumerics=False,
+            shorten_long_urls=True,
         )
         self.assertEqual(result.exit_code, 0)
 
@@ -388,6 +453,7 @@ class CliTests(unittest.TestCase):
             embedding_function="EMBEDDER",
             chunk_size=204,
             drop_chunks_without_alphanumerics=False,
+            shorten_long_urls=False,
         )
         self.assertEqual(result.exit_code, 0)
 
@@ -426,6 +492,7 @@ class CliTests(unittest.TestCase):
             embedding_function="EMBEDDER",
             chunk_size=204,
             drop_chunks_without_alphanumerics=False,
+            shorten_long_urls=False,
         )
         ingest_file.assert_any_call(
             "notes",
@@ -434,6 +501,7 @@ class CliTests(unittest.TestCase):
             embedding_function="EMBEDDER",
             chunk_size=204,
             drop_chunks_without_alphanumerics=False,
+            shorten_long_urls=False,
         )
         self.assertEqual(result.exit_code, 0)
         self.assertEqual(
@@ -465,6 +533,7 @@ class CliTests(unittest.TestCase):
             embedding_function="EMBEDDER",
             chunk_size=204,
             drop_chunks_without_alphanumerics=False,
+            shorten_long_urls=False,
         )
         self.assertEqual(result.exit_code, 1)
         self.assertEqual(
@@ -530,6 +599,7 @@ class CliTests(unittest.TestCase):
             embedding_function="EMBEDDER",
             chunk_size=204,
             drop_chunks_without_alphanumerics=False,
+            shorten_long_urls=False,
         )
         self.assertEqual(result.exit_code, 0)
         self.assertEqual(
@@ -591,6 +661,7 @@ class CliTests(unittest.TestCase):
             embedding_function="EMBEDDER",
             chunk_size=204,
             drop_chunks_without_alphanumerics=False,
+            shorten_long_urls=False,
         )
         ingest_file.assert_any_call(
             "notes",
@@ -599,6 +670,7 @@ class CliTests(unittest.TestCase):
             embedding_function="EMBEDDER",
             chunk_size=204,
             drop_chunks_without_alphanumerics=False,
+            shorten_long_urls=False,
         )
         self.assertEqual(ingest_file.call_count, 2)
         self.assertEqual(result.exit_code, 0)
@@ -627,6 +699,7 @@ class CliTests(unittest.TestCase):
             embedding_function="EMBEDDER",
             chunk_size=204,
             drop_chunks_without_alphanumerics=False,
+            shorten_long_urls=False,
         )
         self.assertEqual(result.exit_code, 0)
 

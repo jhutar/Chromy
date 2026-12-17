@@ -118,6 +118,7 @@ def handle_batch_import(
     collection: str,
     directory: str,
     metadata_file: str | None = None,
+    shorten_long_urls: bool = False,
 ) -> int:
     """
     Import every regular file in ``directory`` with per-file metadata.
@@ -131,6 +132,8 @@ def handle_batch_import(
         directory (str): Directory whose top-level files are imported.
         metadata_file (str | None): Optional file mapping file names to
             comma-separated key=value pairs.
+        shorten_long_urls (bool): When ``True``, shorten http(s) URLs longer
+            than 100 characters before chunking.
 
     Returns:
         int: 0 on success, 1 if any file failed to import.
@@ -218,6 +221,7 @@ def handle_batch_import(
                     metadata_for[file],
                     embedding_function=embedding_function,
                     chunk_size=chunk_size,
+                    shorten_long_urls=shorten_long_urls,
                 )
                 successful_imports += 1
                 if not show_progress:

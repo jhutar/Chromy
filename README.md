@@ -305,8 +305,8 @@ list-collections | lc
 create-collection <collection> | cc <collection>
 delete-collection <collection> | dc <collection>
 count <collection> | c <collection>
-import <collection> <file> [<file> ...] [--metadata <key>=<value>[,...]] [--drop-chunks-without-alphanumerics] | i <collection> <file> [<file> ...] [--metadata <key>=<value>[,...]] [--drop-chunks-without-alphanumerics]
-batch-import <collection> <directory> [--metadata-file <file>] | bi <collection> <directory> [--metadata-file <file>]
+import <collection> <file> [<file> ...] [--metadata <key>=<value>[,...]] [--drop-chunks-without-alphanumerics] [--shorten-long-urls] | i <collection> <file> [<file> ...] [--metadata <key>=<value>[,...]] [--drop-chunks-without-alphanumerics] [--shorten-long-urls]
+batch-import <collection> <directory> [--metadata-file <file>] [--shorten-long-urls] | bi <collection> <directory> [--metadata-file <file>] [--shorten-long-urls]
 query <collection> <query_text> [--where <key>=<value>[,...]] [--n-results <n>] [--mode <keyword|semantic|hybrid>] [--post-grep <pattern>] | q <collection> <query_text> [--where <key>=<value>[,...]] [--n-results <n>] [--mode <keyword|semantic|hybrid>] [--post-grep <pattern>]
 browse <collection> [--where <key>=<value>[,...]] [--grep <text>] [--from-time <iso>] [--to-time <iso>] [--sort <key>[:asc|desc]] [--format <table|ids|paths>] [--limit <n>]
 show <collection> [<selector>] [--where <key>=<value>[,...]] [--with-metadata] [--offset <n>] [--limit <l>]
@@ -361,6 +361,20 @@ such as giant auto-generated URLs):
 
 ```bash
 chromy import notes ./docs/example.txt --drop-chunks-without-alphanumerics
+```
+
+Shorten http(s) URLs longer than 100 characters to their first 100
+characters plus `...` before chunking, so overlong whitespace-free URLs
+do not produce junk chunks and giant embeddings:
+
+```bash
+chromy import notes ./docs/example.txt --shorten-long-urls
+```
+
+The same option is available for `batch-import`:
+
+```bash
+chromy batch-import notes ./docs --shorten-long-urls
 ```
 
 Batch-import a directory of files with per-file metadata:

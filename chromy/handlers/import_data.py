@@ -51,6 +51,7 @@ def _import_one(
     embedding_function: Embedder,
     chunk_size: int,
     drop_chunks_without_alphanumerics: bool = False,
+    shorten_long_urls: bool = False,
 ) -> int:
     """Import a single file into a collection; return records added."""
 
@@ -69,6 +70,7 @@ def _import_one(
         embedding_function=embedding_function,
         chunk_size=chunk_size,
         drop_chunks_without_alphanumerics=drop_chunks_without_alphanumerics,
+        shorten_long_urls=shorten_long_urls,
     )
 
 
@@ -88,6 +90,7 @@ def handle_import(
     files: list[str],
     metadata_str: str | None = None,
     drop_chunks_without_alphanumerics: bool = False,
+    shorten_long_urls: bool = False,
 ) -> int:
     """Import files into a collection; return 0 on success, 1 otherwise."""
 
@@ -151,6 +154,7 @@ def handle_import(
                     embedding_function=embedding_function,
                     chunk_size=chunk_size,
                     drop_chunks_without_alphanumerics=drop_chunks_without_alphanumerics,
+                    shorten_long_urls=shorten_long_urls,
                 )
                 successful_imports += 1
                 if not show_progress:

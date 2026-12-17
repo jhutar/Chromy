@@ -165,6 +165,7 @@ class HandlerTests(unittest.TestCase):
             embedding_function="EMBEDDER",
             chunk_size=204,
             drop_chunks_without_alphanumerics=False,
+            shorten_long_urls=False,
         )
         self.assertEqual(exit_code, 0)
         self.assertEqual(
@@ -198,6 +199,7 @@ class HandlerTests(unittest.TestCase):
             embedding_function="EMBEDDER",
             chunk_size=204,
             drop_chunks_without_alphanumerics=False,
+            shorten_long_urls=False,
         )
         self.assertEqual(exit_code, 0)
         self.assertEqual(
@@ -244,6 +246,37 @@ class HandlerTests(unittest.TestCase):
             embedding_function="EMBEDDER",
             chunk_size=204,
             drop_chunks_without_alphanumerics=True,
+            shorten_long_urls=False,
+        )
+
+    def test_import_data_passes_shorten_long_urls(self) -> None:
+        with (
+            patch(
+                "chromy.handlers.import_data.get_collection_embedding_context",
+                return_value=("EMBEDDER", 204),
+            ),
+            patch(
+                "chromy.handlers.import_data.ingest_file",
+                return_value=3,
+            ) as ingest_file,
+        ):
+            _capture_output(
+                handle_import,
+                "notes",
+                ["romeo_and_juliet.txt"],
+                None,
+                False,
+                True,
+            )
+
+        ingest_file.assert_called_once_with(
+            "notes",
+            self._fixture_path("romeo_and_juliet.txt"),
+            None,
+            embedding_function="EMBEDDER",
+            chunk_size=204,
+            drop_chunks_without_alphanumerics=False,
+            shorten_long_urls=True,
         )
 
     def test_import_data_parse_error_aborts_run(self) -> None:
@@ -279,6 +312,7 @@ class HandlerTests(unittest.TestCase):
             embedding_function="EMBEDDER",
             chunk_size=204,
             drop_chunks_without_alphanumerics=False,
+            shorten_long_urls=False,
         )
         self.assertEqual(exit_code, 1)
         self.assertEqual(
@@ -336,6 +370,7 @@ class HandlerTests(unittest.TestCase):
             embedding_function="EMBEDDER",
             chunk_size=204,
             drop_chunks_without_alphanumerics=False,
+            shorten_long_urls=False,
         )
         self.assertEqual(exit_code, 0)
         self.assertEqual(
@@ -624,6 +659,7 @@ class BatchImportHandlerTests(unittest.TestCase):
             embedding_function="EMBEDDER",
             chunk_size=204,
             drop_chunks_without_alphanumerics=False,
+            shorten_long_urls=False,
         )
         ingest_file.assert_any_call(
             "notes",
@@ -632,6 +668,7 @@ class BatchImportHandlerTests(unittest.TestCase):
             embedding_function="EMBEDDER",
             chunk_size=204,
             drop_chunks_without_alphanumerics=False,
+            shorten_long_urls=False,
         )
         self.assertEqual(ingest_file.call_count, 2)
         self.assertEqual(exit_code, 0)
@@ -663,6 +700,39 @@ class BatchImportHandlerTests(unittest.TestCase):
             embedding_function="EMBEDDER",
             chunk_size=204,
             drop_chunks_without_alphanumerics=False,
+            shorten_long_urls=False,
+        )
+        self.assertEqual(exit_code, 0)
+
+    def test_batch_import_passes_shorten_long_urls(self) -> None:
+        self._write("a.md")
+
+        with (
+            patch(
+                "chromy.handlers.batch_import_data.get_collection_embedding_context",
+                return_value=("EMBEDDER", 204),
+            ),
+            patch(
+                "chromy.handlers.import_data.ingest_file",
+                return_value=3,
+            ) as ingest_file,
+        ):
+            exit_code, _ = _capture_output(
+                handle_batch_import,
+                "notes",
+                str(self.directory),
+                None,
+                True,
+            )
+
+        ingest_file.assert_called_once_with(
+            "notes",
+            str(self.directory / "a.md"),
+            None,
+            embedding_function="EMBEDDER",
+            chunk_size=204,
+            drop_chunks_without_alphanumerics=False,
+            shorten_long_urls=True,
         )
         self.assertEqual(exit_code, 0)
 
@@ -816,6 +886,7 @@ class BatchImportHandlerTests(unittest.TestCase):
             embedding_function="EMBEDDER",
             chunk_size=204,
             drop_chunks_without_alphanumerics=False,
+            shorten_long_urls=False,
         )
         self.assertEqual(exit_code, 0)
 
