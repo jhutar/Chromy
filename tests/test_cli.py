@@ -395,6 +395,41 @@ class CliTests(unittest.TestCase):
         )
         self.assertEqual(result.exit_code, 0)
 
+    def test_batch_import_data_drop_chunks_without_alphanumerics(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            (directory / "a.md").write_text("a", encoding="utf-8")
+
+            with (
+                patch(
+                    "chromy.handlers.batch_import_data.get_collection_embedding_context",
+                    return_value=("EMBEDDER", 204),
+                ),
+                patch(
+                    "chromy.handlers.import_data.ingest_file",
+                    return_value=3,
+                ) as ingest_file,
+            ):
+                result = _invoke(
+                    [
+                        "batch-import",
+                        "notes",
+                        str(directory),
+                        "--drop-chunks-without-alphanumerics",
+                    ],
+                )
+
+        ingest_file.assert_called_once_with(
+            "notes",
+            str(directory / "a.md"),
+            None,
+            embedding_function="EMBEDDER",
+            chunk_size=204,
+            drop_chunks_without_alphanumerics=True,
+            shorten_long_urls=False,
+        )
+        self.assertEqual(result.exit_code, 0)
+
     def test_batch_import_data_shorten_long_urls(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             directory = Path(tmp)

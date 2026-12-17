@@ -722,6 +722,7 @@ class BatchImportHandlerTests(unittest.TestCase):
                 "notes",
                 str(self.directory),
                 None,
+                False,
                 True,
             )
 
@@ -733,6 +734,38 @@ class BatchImportHandlerTests(unittest.TestCase):
             chunk_size=204,
             drop_chunks_without_alphanumerics=False,
             shorten_long_urls=True,
+        )
+        self.assertEqual(exit_code, 0)
+
+    def test_batch_import_passes_drop_chunks_without_alphanumerics(self) -> None:
+        self._write("a.md")
+
+        with (
+            patch(
+                "chromy.handlers.batch_import_data.get_collection_embedding_context",
+                return_value=("EMBEDDER", 204),
+            ),
+            patch(
+                "chromy.handlers.import_data.ingest_file",
+                return_value=3,
+            ) as ingest_file,
+        ):
+            exit_code, _ = _capture_output(
+                handle_batch_import,
+                "notes",
+                str(self.directory),
+                None,
+                True,
+            )
+
+        ingest_file.assert_called_once_with(
+            "notes",
+            str(self.directory / "a.md"),
+            None,
+            embedding_function="EMBEDDER",
+            chunk_size=204,
+            drop_chunks_without_alphanumerics=True,
+            shorten_long_urls=False,
         )
         self.assertEqual(exit_code, 0)
 

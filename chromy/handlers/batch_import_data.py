@@ -118,6 +118,7 @@ def handle_batch_import(
     collection: str,
     directory: str,
     metadata_file: str | None = None,
+    drop_chunks_without_alphanumerics: bool = False,
     shorten_long_urls: bool = False,
 ) -> int:
     """
@@ -132,6 +133,8 @@ def handle_batch_import(
         directory (str): Directory whose top-level files are imported.
         metadata_file (str | None): Optional file mapping file names to
             comma-separated key=value pairs.
+        drop_chunks_without_alphanumerics (bool): When ``True``, drop chunks
+            that contain no alphanumeric character before embedding.
         shorten_long_urls (bool): When ``True``, shorten http(s) URLs longer
             than 100 characters before chunking.
 
@@ -221,6 +224,7 @@ def handle_batch_import(
                     metadata_for[file],
                     embedding_function=embedding_function,
                     chunk_size=chunk_size,
+                    drop_chunks_without_alphanumerics=drop_chunks_without_alphanumerics,
                     shorten_long_urls=shorten_long_urls,
                 )
                 successful_imports += 1

@@ -306,7 +306,7 @@ create-collection <collection> | cc <collection>
 delete-collection <collection> | dc <collection>
 count <collection> | c <collection>
 import <collection> <file> [<file> ...] [--metadata <key>=<value>[,...]] [--drop-chunks-without-alphanumerics] [--shorten-long-urls] | i <collection> <file> [<file> ...] [--metadata <key>=<value>[,...]] [--drop-chunks-without-alphanumerics] [--shorten-long-urls]
-batch-import <collection> <directory> [--metadata-file <file>] [--shorten-long-urls] | bi <collection> <directory> [--metadata-file <file>] [--shorten-long-urls]
+batch-import <collection> <directory> [--metadata-file <file>] [--drop-chunks-without-alphanumerics] [--shorten-long-urls] | bi <collection> <directory> [--metadata-file <file>] [--drop-chunks-without-alphanumerics] [--shorten-long-urls]
 query <collection> <query_text> [--where <key>=<value>[,...]] [--n-results <n>] [--mode <keyword|semantic|hybrid>] [--post-grep <pattern>] | q <collection> <query_text> [--where <key>=<value>[,...]] [--n-results <n>] [--mode <keyword|semantic|hybrid>] [--post-grep <pattern>]
 browse <collection> [--where <key>=<value>[,...]] [--grep <text>] [--from-time <iso>] [--to-time <iso>] [--sort <key>[:asc|desc]] [--format <table|ids|paths>] [--limit <n>]
 show <collection> [<selector>] [--where <key>=<value>[,...]] [--with-metadata] [--offset <n>] [--limit <l>]
@@ -374,6 +374,7 @@ chromy import notes ./docs/example.txt --shorten-long-urls
 The same option is available for `batch-import`:
 
 ```bash
+chromy batch-import notes ./docs --drop-chunks-without-alphanumerics
 chromy batch-import notes ./docs --shorten-long-urls
 ```
 

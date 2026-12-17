@@ -286,6 +286,17 @@ def batch_import_data(
             metavar="FILE",
         ),
     ] = None,
+    drop_chunks_without_alphanumerics: Annotated[
+        bool,
+        typer.Option(
+            "--drop-chunks-without-alphanumerics",
+            help=(
+                "Drop chunks that contain no alphanumeric character before "
+                "embedding, e.g. pure-punctuation fragments produced by "
+                "overlong whitespace-free tokens such as giant URLs."
+            ),
+        ),
+    ] = False,
     shorten_long_urls: Annotated[
         bool,
         typer.Option(
@@ -300,7 +311,11 @@ def batch_import_data(
     try:
         _run(
             lambda: handle_batch_import(
-                collection, directory, metadata_file, shorten_long_urls
+                collection,
+                directory,
+                metadata_file,
+                drop_chunks_without_alphanumerics,
+                shorten_long_urls,
             )
         )
     except NotFoundError:
